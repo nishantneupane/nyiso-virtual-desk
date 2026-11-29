@@ -1,0 +1,12 @@
+# Raw PJM data must never be redistributed; the whole data tree stays local.
+data/
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+*.egg-info/
+.DS_Store

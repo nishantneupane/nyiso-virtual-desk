@@ -1,0 +1,62 @@
+# Desk configuration. Edit freely; everything here is read by pjm_desk.config.
+#
+# Node IDs are PJM pnode_id values. They come from the PJM pnode directory and match the
+# ids gridstatus ships, but run `desk nodes verify` once you have an API key: it pulls the
+# directory and confirms every id resolves to the name written here.
+nodes:
+  hubs:
+    - {id: 51217,     name: WESTERN HUB}
+    - {id: 51288,     name: EASTERN HUB}
+    - {id: 51287,     name: NEW JERSEY HUB}
+    - {id: 34497151,  name: AEP-DAYTON HUB}
+    - {id: 34497125,  name: DOMINION HUB}
+    - {id: 33092315,  name: N ILLINOIS HUB}
+  zones_pa:
+    - {id: 51300,     name: PPL}
+    - {id: 51297,     name: PECO}
+    - {id: 51298,     name: PENELEC}
+    - {id: 51296,     name: METED}
+    - {id: 37737283,  name: DUQ}
+    - {id: 8394954,   name: APS}
+  zones_neighbors:
+    - {id: 51301,     name: PSEG}
+    - {id: 51292,     name: BGE}
+    - {id: 34964545,  name: DOM}
+    - {id: 33092371,  name: COMED}
+    - {id: 8445784,   name: AEP}
+
+# Weather points. One per load center that moves a PA zone or a neighbor.
+stations:
+  - {key: PHL, lat: 39.95, lon: -75.17, zone: PECO}
+  - {key: PIT, lat: 40.44, lon: -79.99, zone: DUQ}
+  - {key: MDT, lat: 40.27, lon: -76.88, zone: PPL}
+  - {key: ABE, lat: 40.60, lon: -75.49, zone: PPL}
+  - {key: BWI, lat: 39.29, lon: -76.61, zone: BGE}
+  - {key: DCA, lat: 38.90, lon: -77.04, zone: PEPCO}
+  - {key: RIC, lat: 37.54, lon: -77.43, zone: DOM}
+  - {key: CMH, lat: 39.96, lon: -83.00, zone: AEP}
+  - {key: ORD, lat: 41.88, lon: -87.63, zone: COMED}
+  - {key: EWR, lat: 40.74, lon: -74.17, zone: PSEG}
+
+weather:
+  # Hourly variables pulled for both actuals and archived forecasts.
+  variables: [temperature_2m, dew_point_2m, wind_speed_10m, cloud_cover, shortwave_radiation]
+  # Archived forecasts come from Open-Meteo "previous runs": value_previous_dayN is the forecast
+  # for that hour issued N days earlier. We stamp each with publish_time = interval_start - N days
+  # + latency_hours, so the point-in-time query can only pick vintages that existed before the
+  # 10:30 ET close. Six hours is a deliberately conservative model-run latency.
+  lead_days: [1, 2]
+  latency_hours: 6
+
+# Publish-time assumptions for feeds that carry no publish timestamp. Conservative on purpose:
+# a feature is never assumed available earlier than this. All are documented in the README.
+publish_lags:
+  da_results_local_time: "13:30"   # DA LMPs and DA constraints: D-1 at this ET wall time
+  rt_5min_minutes: 5               # 5-minute RT LMPs and RT constraints: interval end + minutes
+  rt_hourly_minutes: 15            # hourly RT LMPs: interval end + minutes
+  load_metered_days: 2             # metered hourly load: interval end + days
+  weather_actual_days: 5           # ERA5-based actuals: interval end + days
+  gas_daily_days: 7                # EIA daily Henry Hub is refreshed weekly
+  virtuals_cleared_days: 8         # weekly file of daily cleared INC/DEC/UTC MW
+  inc_dec_bids_days: 125           # hourly INC offers and DEC bids: four-month posting lag
+  demand_bids_days: 185            # hourly DA demand bids: six-month posting lag

@@ -1,0 +1,21 @@
+# Live desk pipeline (Week 9). Manual trigger only until the strategy is frozen; then enable the cron.
+# 13:30 UTC = 09:30 EDT / 08:30 EST, comfortably before the 10:30 ET bid close.
+name: daily-desk
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "30 13 * * *"
+jobs:
+  bids:
+    runs-on: ubuntu-latest
+    env:
+      PJM_API_KEY: ${{ secrets.PJM_API_KEY }}
+      EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --all-extras
+      - run: uv run desk ingest load-forecast --current
+      - run: uv run desk ingest renewables
+      # Week 7+: uv run desk bid --day tomorrow  -> writes bids/YYYY-MM-DD.csv
+      # - run: git config user.name desk-bot && git add bids && git commit -m "bids $(date -u +%F)" && git push
