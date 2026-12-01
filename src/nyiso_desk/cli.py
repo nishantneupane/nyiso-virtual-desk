@@ -528,6 +528,200 @@ def research_day(
     rprint(f"wrote {C.figure_day(n, out_dir)}")
 
 
+model = typer.Typer(
+    help="Week 6 forecast models: feature panel, baselines, walk-forward LightGBM, scoring.",
+    no_args_is_help=True,
+)
+app.add_typer(model, name="model")
+
+MODEL_DIR = "data/model"
+
+
+def _panel(path: Path) -> pd.DataFrame:
+    if not path.exists():
+        rprint(f"[red]no panel at {path}; run `desk model build` first[/red]")
+        raise typer.Exit(code=1)
+    return pd.read_parquet(path)
+
+
+def _with_own_load(panel: pd.DataFrame, load_dir: Path) -> pd.DataFrame:
+    """Attach the walk-forward own load forecast (and its gap to NYISO's) as price features."""
+    from nyiso_desk.model.lgbm import read_predictions
+
+    pred = read_predictions(load_dir)
+    if pred.empty:
+        return panel
+    pred = pred[["zone", "day", "hour", "pred"]].rename(columns={"pred": "own_lf"})
+    out = panel.merge(pred, on=["zone", "day", "hour"], how="left")
+    out["own_minus_lf"] = out["own_lf"] - out["lf"]
+    return out
+
+
+@model.command("build")
+def model_build(
+    start: str = typer.Option("2021-01-01"),
+    end: str = typer.Option("2026-12-01"),
+    out: str = typer.Option(f"{MODEL_DIR}/panel.parquet"),
+    check_days: str = typer.Option("2026-07-15,2025-01-21", help="cross-check against pit"),
+) -> None:
+    """Build the point-in-time feature panel (one row per day, hour, zone) and cache it."""
+    from nyiso_desk.model.features import build_panel, crosscheck, feature_columns
+
+    store, _ = _store()
+    panel = build_panel(store, start, end, log=lambda m: rprint(f"  {m}"))
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    panel.to_parquet(out, index=False)
+    rprint(f"panel {panel.shape[0]:,} rows x {len(feature_columns(panel))} features -> {out}")
+    for d in [x for x in check_days.split(",") if x]:
+        cc = crosscheck(store, panel, d)
+        worst = cc["max_abs_diff"].max() if not cc.empty else float("nan")
+        rprint(f"cross-check vs pit.build_information_set on {d}: max |diff| = {worst:.4f}")
+
+
+@model.command("load")
+def model_load(
+    panel_path: str = typer.Option(f"{MODEL_DIR}/panel.parquet", "--panel"),
+    out: str = typer.Option(f"{MODEL_DIR}/load"),
+    first: str = typer.Option("2022-01-01"),
+    last: str = typer.Option("2026-11-01"),
+    resume: bool = typer.Option(True),
+) -> None:
+    """Walk-forward own zonal load forecast from archived weather (no NYISO forecast as input)."""
+    from nyiso_desk.model.features import LOAD_MODEL_FEATURES
+    from nyiso_desk.model.lgbm import LOAD_PARAMS, LOAD_ROUNDS, walk_forward
+
+    panel = _panel(Path(panel_path))
+    pred = walk_forward(
+        panel,
+        LOAD_MODEL_FEATURES,
+        "load_act",
+        Path(out),
+        LOAD_PARAMS,
+        LOAD_ROUNDS,
+        quantiles=None,
+        first_test=first,
+        last_test=last,
+        carry=("lf",),
+        resume=resume,
+        log=rprint,
+    )
+    rprint(f"{len(pred):,} zone-hours of own load forecast in {out}")
+
+
+@model.command("price")
+def model_price(
+    panel_path: str = typer.Option(f"{MODEL_DIR}/panel.parquet", "--panel"),
+    load_dir: str = typer.Option(f"{MODEL_DIR}/load"),
+    out: str = typer.Option(f"{MODEL_DIR}/price"),
+    first: str = typer.Option("2022-01-01"),
+    last: str = typer.Option("2026-11-01"),
+    resume: bool = typer.Option(True),
+) -> None:
+    """Walk-forward LightGBM quantile regression (q05..q95) of hourly RT LBMP by zone."""
+    from nyiso_desk.model.features import feature_columns
+    from nyiso_desk.model.lgbm import PRICE_PARAMS, PRICE_ROUNDS, walk_forward
+
+    panel = _with_own_load(_panel(Path(panel_path)), Path(load_dir))
+    features = feature_columns(panel)
+    rprint(
+        f"{len(features)} features; own load forecast {'in' if 'own_lf' in features else 'absent'}"
+    )
+    pred = walk_forward(
+        panel,
+        features,
+        "rt",
+        Path(out),
+        PRICE_PARAMS,
+        PRICE_ROUNDS,
+        first_test=first,
+        last_test=last,
+        resume=resume,
+        log=rprint,
+    )
+    rprint(f"{len(pred):,} zone-hours of quantile forecasts in {out}")
+
+
+@model.command("evaluate")
+def model_evaluate(
+    panel_path: str = typer.Option(f"{MODEL_DIR}/panel.parquet", "--panel"),
+    price_dir: str = typer.Option(f"{MODEL_DIR}/price"),
+    load_dir: str = typer.Option(f"{MODEL_DIR}/load"),
+    out: str = typer.Option("notes/figures"),
+    example_day: str = typer.Option("2026-07-01"),
+    example_zone: str = typer.Option("N.Y.C."),
+) -> None:
+    """Score the walk-forward forecasts against the baselines; write W6-*.csv and figures."""
+    from nyiso_desk.model import evaluate as E
+    from nyiso_desk.model.baselines import BASELINES, baseline_quantiles
+    from nyiso_desk.model.lgbm import read_importance, read_predictions
+
+    panel = _panel(Path(panel_path))
+    out_dir = Path(out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pred = read_predictions(Path(price_dir))
+    if pred.empty:
+        rprint(f"[red]no predictions in {price_dir}[/red]")
+        raise typer.Exit(code=1)
+    model_scored = E.score_rows(pred)
+    first_day, last_day = model_scored["day"].min(), model_scored["day"].max()
+    window = panel[(panel["day"] >= first_day) & (panel["day"] <= last_day)]
+    baselines = {
+        name: E.score_rows(baseline_quantiles(panel, name)).query("day >= @first_day")
+        for name in BASELINES
+    }
+    for by, label in (
+        (["zone"], "zone"),
+        (["year"], "year"),
+        (["zone", "year"], "zone-year"),
+        (["block"], "block"),
+        (["hour"], "hour"),
+        (["month"], "month"),
+    ):
+        E.compare(model_scored, baselines, by).to_csv(
+            out_dir / f"W6-compare-{label}.csv", index=False
+        )
+    E.reliability(model_scored, by=["year"]).to_csv(
+        out_dir / "W6-reliability-year.csv", index=False
+    )
+    E.reliability(model_scored, by=["zone"]).to_csv(
+        out_dir / "W6-reliability-zone.csv", index=False
+    )
+    E.reliability(model_scored, by=["block"]).to_csv(
+        out_dir / "W6-reliability-block.csv", index=False
+    )
+    E.summarize(model_scored, ["zone", "year"]).to_csv(
+        out_dir / "W6-model-zone-year.csv", index=False
+    )
+    importance = read_importance(Path(price_dir))
+    importance.to_csv(out_dir / "W6-importance.csv", index=False)
+    load_pred = read_predictions(Path(load_dir))
+    load_by_zone = pd.DataFrame()
+    if not load_pred.empty:
+        load_by_zone = E.load_scores(load_pred, window, ["zone"])
+        load_by_zone.to_csv(out_dir / "W6-load-by-zone.csv", index=False)
+        E.load_scores(load_pred, window, ["zone", "year"]).to_csv(
+            out_dir / "W6-load-by-zone-year.csv", index=False
+        )
+        E.load_scores(load_pred, window, ["block"]).to_csv(
+            out_dir / "W6-load-by-block.csv", index=False
+        )
+    cz = E.compare(model_scored, baselines, ["zone"])
+    skill_cols = [c for c in cz.columns if c.startswith("skill_vs_")]
+    show = cz[["zone", "n"] + [c for c in cz.columns if c.startswith("pinball_")] + skill_cols]
+    show = show.rename(columns=lambda c: c.replace("pinball_", "pb_").replace("skill_vs_", "sk_"))
+    rprint("pinball loss (pb_, USD/MWh) and skill (sk_) by zone, model against each baseline")
+    print(show.round(3).to_string(index=False))
+    worst = cz[skill_cols].min().min()
+    rprint(
+        f"minimum skill over zones and baselines: {worst:.3f} {'[green]beats every baseline on every zone[/green]' if worst > 0 else '[red]a baseline wins somewhere[/red]'}"
+    )
+    paths = E.make_figures(
+        model_scored, baselines, importance, load_by_zone, out_dir, example_day, example_zone
+    )
+    for p in paths:
+        rprint(f"wrote {p}")
+
+
 @app.command()
 def smoke() -> None:
     """Make one tiny call per source. No key needed for NYISO or weather."""

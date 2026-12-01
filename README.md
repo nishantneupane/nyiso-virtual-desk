@@ -23,7 +23,8 @@ the plan in `../NYISO-Virtual-Desk-Project-Plan.md`).
 - [x] Week 3: research note A, the day-ahead premium by zone (`notes/A-day-ahead-premium-2021-2026.md`)
 - [x] Week 4: fundamentals and congestion, with 5-minute flows and RT constraints backfilled (`notes/W4-fundamentals-and-congestion.md`)
 - [x] Week 5: the virtual market from the outside, research note B (`notes/B-virtual-market-from-outside.md`)
-- [ ] Week 6: forecast models, version 1
+- [x] Week 6: forecast models, version 1: point-in-time feature panel, four baselines, own zonal load forecast, walk-forward LightGBM quantiles (`notes/W6-forecast-models-v1.md`)
+- [ ] Week 7: bid logic and the simulator
 
 ## Setup
 
@@ -46,6 +47,10 @@ src/nyiso_desk/
   store.py                DuckDB store with INSERT OR REPLACE upserts on primary keys
   pit.py                  build_information_set(): what was knowable before the close, plus audit()
   settle.py               virtual supply / virtual load clearing and settlement math
+  model/features.py       the point-in-time feature panel: one row per day, hour, zone (Week 6)
+  model/baselines.py      persistence, last week, seasonal mean, yesterday's DA, each with trailing-error quantiles
+  model/lgbm.py           monthly walk-forward LightGBM: quantile price model and the load model
+  model/evaluate.py       pinball loss, coverage, reliability, skill tables and figures
   ingest/nyiso.py         NYISO public feeds via gridstatus, mapped to the schema
   ingest/weather.py       Open-Meteo ERA5 actuals and "previous runs" archived forecasts
   ingest/gas.py           EIA daily Henry Hub
@@ -87,6 +92,24 @@ uv run desk research congestion --days 2026-07-01,2026-01-20   # Week 4 tables, 
 uv run desk research day --day 2026-07-01                      # one operating day: prices, what bound, flows vs limits, load miss
 uv run desk research virtuals                                  # note B: scheduled virtuals by zone/hour, gross P&L, convergence, monitor check
 ```
+
+## Week-6 models
+
+```bash
+uv run desk model build        # feature panel for 2021-2026 into data/model/panel.parquet, cross-checked against pit
+uv run desk model load         # walk-forward own zonal load forecast from archived weather (monthly refits, 2022-2026)
+uv run desk model price        # walk-forward LightGBM quantiles q05..q95 of hourly RT LBMP by zone (about 80 minutes)
+uv run desk model evaluate     # scores against the four baselines; W6-*.csv and figures into notes/figures
+```
+
+Every feature in the panel was public before 05:00 ET on the day before (the rules are in the
+module docstring of `model/features.py`), models are refit on the first of each month on all
+earlier data, and hyperparameters were fixed before the first run. Monthly predictions are cached
+under `data/model/` so an interrupted run resumes.
+
+Version 1 beats all four baselines on every zone and in 56 of 59 months out of sample
+(pinball 5.8 against 7.3 for yesterday's DA price); the median is centred but the 90% band
+holds 82% of outcomes, so the tails are not yet honest. Details and figures are in the note.
 
 ## Week-2 backfill
 
