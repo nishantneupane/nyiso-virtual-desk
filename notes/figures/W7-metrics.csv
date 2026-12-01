@@ -1,0 +1,31 @@
+metric,value
+days,1795
+first_day,2022-01-01 00:00:00
+last_day,2026-11-30 00:00:00
+total_pnl,3039529.6890000002
+total_gross,4207632.439
+total_charges,1168102.75
+total_mwh,2336205.5
+pnl_per_mwh,1.3010540763644296
+gross_per_mwh,1.8010540763644296
+bids_placed,2816566
+bids_cleared,521497
+clear_rate,0.18515348122500946
+mean_mw_per_step,4.7405034357440945
+mwh_per_day,1301.5072423398328
+hit_rate_steps,0.5721969637409228
+hit_rate_days,0.5827298050139276
+mean_daily_pnl,1693.331303064067
+std_daily_pnl,28832.519375821365
+sharpe,1.122033378317326
+worst_day,2022-01-16 00:00:00
+worst_day_pnl,-237780.42500000002
+best_day,2026-01-28 00:00:00
+best_day_pnl,659893.831
+top1pct_days_share,0.9671976314754134
+tail_pnl_share,-2.6546196499415076
+max_drawdown,485208.902
+drawdown_peak,2022-01-14 00:00:00
+drawdown_trough,2022-02-26 00:00:00
+drawdown_recovered,2022-09-15 00:00:00
+drawdown_days,43

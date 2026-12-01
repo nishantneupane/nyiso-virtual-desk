@@ -24,7 +24,8 @@ the plan in `../NYISO-Virtual-Desk-Project-Plan.md`).
 - [x] Week 4: fundamentals and congestion, with 5-minute flows and RT constraints backfilled (`notes/W4-fundamentals-and-congestion.md`)
 - [x] Week 5: the virtual market from the outside, research note B (`notes/B-virtual-market-from-outside.md`)
 - [x] Week 6: forecast models, version 1: point-in-time feature panel, four baselines, own zonal load forecast, walk-forward LightGBM quantiles (`notes/W6-forecast-models-v1.md`)
-- [ ] Week 7: bid logic and the simulator
+- [x] Week 7: bid logic and the simulator: quantile ladder, CVaR sizing, clearing and settlement, walk-forward paper P&L (`notes/W7-bid-logic-and-simulator.md`)
+- [ ] Week 8: risk and robustness
 
 ## Setup
 
@@ -46,11 +47,13 @@ src/nyiso_desk/
   schema.py               DuckDB tables; every feed table carries publish_time
   store.py                DuckDB store with INSERT OR REPLACE upserts on primary keys
   pit.py                  build_information_set(): what was knowable before the close, plus audit()
-  settle.py               virtual supply / virtual load clearing and settlement math
+  settle.py               one virtual transaction: clearing, settlement, hourly integration of 5-minute RT
   model/features.py       the point-in-time feature panel: one row per day, hour, zone (Week 6)
   model/baselines.py      persistence, last week, seasonal mean, yesterday's DA, each with trailing-error quantiles
   model/lgbm.py           monthly walk-forward LightGBM: quantile price model and the load model
   model/evaluate.py       pinball loss, coverage, reliability, skill tables and figures
+  sim/ladder.py           quantiles to stepped virtual supply and load curves, CVaR sizing (Week 7)
+  sim/backtest.py         clearing against DA, settlement on RT, charges, P&L scores and attribution
   ingest/nyiso.py         NYISO public feeds via gridstatus, mapped to the schema
   ingest/weather.py       Open-Meteo ERA5 actuals and "previous runs" archived forecasts
   ingest/gas.py           EIA daily Henry Hub
@@ -110,6 +113,20 @@ under `data/model/` so an interrupted run resumes.
 Version 1 beats all four baselines on every zone and in 56 of 59 months out of sample
 (pinball 5.8 against 7.3 for yesterday's DA price); the median is centred but the 90% band
 holds 82% of outcomes, so the tails are not yet honest. Details and figures are in the note.
+
+## Week-7 simulator
+
+```bash
+uv run desk sim backtest                 # ladder from the quantiles, cleared against DA, settled on RT; W7-* tables and figures
+uv run desk sim bids --day 2026-07-01    # the bid sheet for one day: zone, hour, side, level, price, mw
+```
+
+The ladder offers virtual supply at the 60, 75 and 90% quantiles plus the charge and bids virtual
+load at the 40, 25 and 10% quantiles minus it, sized by a $250 CVaR(95%) budget per step and capped
+at 5 MW; every number was fixed before the first run (`sim/ladder.py`). Over 2022 to November 2026
+the ladder nets $1.30 per cleared MWh after a $0.50/MWh charge with a Sharpe of 1.1, but 97% of the
+P&L sits in the best 1% of days and the hours outside the forecast band give back more than the
+total. Details are in the note.
 
 ## Week-2 backfill
 

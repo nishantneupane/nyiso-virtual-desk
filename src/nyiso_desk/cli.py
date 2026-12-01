@@ -722,6 +722,159 @@ def model_evaluate(
         rprint(f"wrote {p}")
 
 
+sim = typer.Typer(
+    help="Week 7: bids from the quantiles, clearing against DA, settlement on RT, paper P&L.",
+    no_args_is_help=True,
+)
+app.add_typer(sim, name="sim")
+SIM_DIR = "data/sim"
+
+
+def _predictions(price_dir: str) -> pd.DataFrame:
+    from nyiso_desk.model.lgbm import read_predictions
+
+    pred = read_predictions(Path(price_dir))
+    if pred.empty:
+        rprint(f"[red]no predictions in {price_dir}; run `desk model price` first[/red]")
+        raise typer.Exit(code=1)
+    pred["day"] = pd.to_datetime(pred["day"])
+    return pred
+
+
+@sim.command("backtest")
+def sim_backtest(
+    price_dir: str = typer.Option(f"{MODEL_DIR}/price"),
+    out: str = typer.Option(SIM_DIR, help="settled bids and the daily P&L"),
+    figures: str = typer.Option("notes/figures", help="W7-*.csv tables and figures"),
+    charge: float = typer.Option(0.5, help="$/MWh on every cleared MWh"),
+    budget: float = typer.Option(250.0, help="$ of CVaR(95%) per step and zone-hour"),
+    cap: float = typer.Option(5.0, help="MW per step"),
+    first: str = typer.Option("2022-01-01"),
+    last: str = typer.Option("2026-11-30"),
+) -> None:
+    """Ladder from the walk-forward quantiles, cleared against DA, settled on RT, scored."""
+    from nyiso_desk.sim import backtest as B
+    from nyiso_desk.sim.ladder import Ladder, build_bids
+
+    pred = _predictions(price_dir)
+    pred = pred[(pred["day"] >= pd.Timestamp(first)) & (pred["day"] <= pd.Timestamp(last))]
+    ladder = Ladder(charge=charge, budget=budget, mw_cap=cap)
+    rprint(f"ladder: {ladder.to_dict()}")
+    bids = build_bids(pred, ladder)
+    settled = B.settle_bids(bids, ladder.charge)
+    daily = B.daily_pnl(settled)
+    m = B.metrics(daily, settled)
+    out_dir, fig_dir = Path(out), Path(figures)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    settled.to_parquet(out_dir / "settled.parquet", index=False)
+    daily.to_csv(out_dir / "daily.csv", index=False)
+    pd.Series(m, name="value").rename_axis("metric").to_csv(fig_dir / "W7-metrics.csv")
+    for by, label in (
+        (["year"], "year"),
+        (["side"], "side"),
+        (["side", "level"], "level"),
+        (["zone"], "zone"),
+        (["zone", "side"], "zone-side"),
+        (["zone", "year"], "zone-year"),
+        (["block"], "block"),
+        (["hour"], "hour"),
+        (["season"], "season"),
+        (["outcome"], "outcome"),
+        (["year", "outcome"], "year-outcome"),
+        (["side", "outcome"], "side-outcome"),
+        (["month"], "month"),
+    ):
+        B.attribution(settled, by).to_csv(fig_dir / f"W7-by-{label}.csv", index=False)
+    B.adverse_selection(settled).to_csv(fig_dir / "W7-adverse-selection.csv", index=False)
+    B.worst_days(settled, daily).to_csv(fig_dir / "W7-worst-days.csv", index=False)
+    try:
+        from nyiso_desk.research.virtuals import by_year, load_virtuals
+
+        store, _ = _store()
+        end = (pd.Timestamp(last) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        crowd = by_year(load_virtuals(store, first, end))
+        B.crowd_comparison(settled, crowd).to_csv(fig_dir / "W7-crowd.csv", index=False)
+    except Exception as e:  # noqa: BLE001 - the comparison is optional
+        rprint(f"[yellow]crowd comparison skipped: {e}[/yellow]")
+    keys = [
+        "days",
+        "total_pnl",
+        "total_mwh",
+        "pnl_per_mwh",
+        "gross_per_mwh",
+        "clear_rate",
+        "hit_rate_steps",
+        "hit_rate_days",
+        "sharpe",
+        "max_drawdown",
+        "drawdown_days",
+        "worst_day",
+        "worst_day_pnl",
+        "tail_pnl_share",
+        "top1pct_days_share",
+    ]
+    rprint("headline, net of charges, all zones")
+    for k in keys:
+        v = m[k]
+        print(f"  {k:<20} {v:,.3f}" if isinstance(v, float) else f"  {k:<20} {v}")
+    rprint("by year")
+    print(
+        B.attribution(settled, ["year"])[["year", "n", "mwh", "pnl", "pnl_per_mwh", "hit_rate"]]
+        .round(2)
+        .to_string(index=False)
+    )
+    rprint("by side and level")
+    print(
+        B.adverse_selection(settled)[
+            [
+                "side",
+                "level",
+                "clear_rate",
+                "nominal_p_in_money",
+                "realised_p_in_money",
+                "rt_minus_median_all",
+                "rt_minus_median_cleared",
+                "pnl_per_mwh",
+            ]
+        ]
+        .round(3)
+        .to_string(index=False)
+    )
+    for p in B.make_figures(settled, daily, fig_dir):
+        rprint(f"wrote {p}")
+
+
+@sim.command("bids")
+def sim_bids(
+    day: str = typer.Option(..., help="operating day, YYYY-MM-DD"),
+    price_dir: str = typer.Option(f"{MODEL_DIR}/price"),
+    out: str = typer.Option(f"{SIM_DIR}/bids", help="folder for <day>.csv"),
+    charge: float = typer.Option(0.5),
+    budget: float = typer.Option(250.0),
+    cap: float = typer.Option(5.0),
+) -> None:
+    """Write the bid sheet for one day from its quantiles: zone, hour, side, level, price, mw."""
+    from nyiso_desk.sim.ladder import Ladder, bid_file, build_bids
+
+    pred = _predictions(price_dir)
+    pred = pred[pred["day"] == pd.Timestamp(day)]
+    if pred.empty:
+        rprint(f"[red]no quantiles for {day}[/red]")
+        raise typer.Exit(code=1)
+    sheet = bid_file(build_bids(pred, Ladder(charge=charge, budget=budget, mw_cap=cap)), day)
+    out_dir = Path(out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{day}.csv"
+    sheet.to_csv(path, index=False)
+    mw = sheet.groupby("side")["mw"].sum()
+    rprint(
+        f"wrote {path}: {len(sheet)} steps, "
+        f"{mw.get('VS', 0):,.1f} MW virtual supply and {mw.get('VL', 0):,.1f} MW virtual load "
+        "summed over hours"
+    )
+
+
 @app.command()
 def smoke() -> None:
     """Make one tiny call per source. No key needed for NYISO or weather."""
