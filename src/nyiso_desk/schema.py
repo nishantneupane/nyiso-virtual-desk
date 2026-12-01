@@ -53,6 +53,23 @@ TABLES: dict[str, str] = {
         "pos_limit_mw DOUBLE, neg_limit_mw DOUBLE, publish_time TIMESTAMPTZ, "
         "PRIMARY KEY (interval_start, point_id)"
     ),
+    # Day-ahead scheduled bid load and VIRTUAL load / supply by zone (NYISO P-59 Zonal Bid Load)
+    "virtual_zonal_hourly": (
+        "interval_start TIMESTAMPTZ, area VARCHAR, bid_load_mw DOUBLE, bilateral_mw DOUBLE, "
+        "price_cap_load_mw DOUBLE, virtual_load_mw DOUBLE, virtual_supply_mw DOUBLE, "
+        "publish_time TIMESTAMPTZ, PRIMARY KEY (interval_start, area)"
+    ),
+    # Day-ahead market totals for NYCA, offered and scheduled (NYISO P-30 Daily Energy Report)
+    "dam_energy_hourly": (
+        "interval_start TIMESTAMPTZ, load_forecast_mw DOUBLE, total_load_offered_mw DOUBLE, "
+        "total_load_scheduled_mw DOUBLE, load_bids_offered_mw DOUBLE, load_bids_scheduled_mw DOUBLE, "
+        "bilateral_offered_mw DOUBLE, bilateral_scheduled_mw DOUBLE, price_cap_offered_mw DOUBLE, "
+        "price_cap_scheduled_mw DOUBLE, gen_offered_mw DOUBLE, gen_scheduled_mw DOUBLE, "
+        "imports_offered_mw DOUBLE, imports_scheduled_mw DOUBLE, exports_offered_mw DOUBLE, "
+        "exports_scheduled_mw DOUBLE, net_imports_mw DOUBLE, virtual_load_offered_mw DOUBLE, "
+        "virtual_load_scheduled_mw DOUBLE, virtual_supply_offered_mw DOUBLE, "
+        "virtual_supply_scheduled_mw DOUBLE, publish_time TIMESTAMPTZ, PRIMARY KEY (interval_start)"
+    ),
     # Ancillary services (day-ahead, by zone and product)
     "as_prices_da_hourly": (
         "interval_start TIMESTAMPTZ, zone VARCHAR, product VARCHAR, price DOUBLE, "

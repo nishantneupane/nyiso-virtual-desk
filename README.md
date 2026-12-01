@@ -22,7 +22,8 @@ the plan in `../NYISO-Virtual-Desk-Project-Plan.md`).
 - [x] Backfill 2021 to date, leakage audit passing on all 2,157 days
 - [x] Week 3: research note A, the day-ahead premium by zone (`notes/A-day-ahead-premium-2021-2026.md`)
 - [x] Week 4: fundamentals and congestion, with 5-minute flows and RT constraints backfilled (`notes/W4-fundamentals-and-congestion.md`)
-- [ ] Week 5: the virtual market from the outside (research note B)
+- [x] Week 5: the virtual market from the outside, research note B (`notes/B-virtual-market-from-outside.md`)
+- [ ] Week 6: forecast models, version 1
 
 ## Setup
 
@@ -84,6 +85,7 @@ Open-Meteo dates are UTC; the `desk` commands pad the end date by one day so an 
 uv run desk research dart      # note A tables (CSV) and figures into notes/figures
 uv run desk research congestion --days 2026-07-01,2026-01-20   # Week 4 tables, figures and narrated days
 uv run desk research day --day 2026-07-01                      # one operating day: prices, what bound, flows vs limits, load miss
+uv run desk research virtuals                                  # note B: scheduled virtuals by zone/hour, gross P&L, convergence, monitor check
 ```
 
 ## Week-2 backfill
@@ -91,6 +93,7 @@ uv run desk research day --day 2026-07-01                      # one operating d
 ```bash
 uv run desk backfill --start 2021-01-01          # hourly prices, forecasts, load, constraints, AS, outages, fuel mix, weather
 uv run desk backfill --start 2021-01-01 --rt5    # add 5-minute prices, flows and RT constraints once the rest is complete
+uv run desk ingest virtuals --start 2021-01-01 --end 2026-12-01   # scheduled virtual load/supply by zone (P-59) and DAM totals (P-30)
 uv run desk coverage
 uv run desk pit --day 2026-07-15                 # information set + leakage audit for one day
 ```

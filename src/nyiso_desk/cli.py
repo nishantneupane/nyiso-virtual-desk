@@ -29,6 +29,12 @@ def _store() -> tuple[Store, object]:
     return Store(s.db_path), s
 
 
+def _reports(store, settings, verbose: bool):
+    from nyiso_desk.ingest.nyiso_reports import ReportsIngestor
+
+    return ReportsIngestor(store, settings, verbose)
+
+
 def _nyiso(store, settings, verbose: bool):
     from nyiso_desk.ingest.nyiso import NYISOIngestor
 
@@ -161,6 +167,22 @@ def ingest_as_prices(
     )
 
 
+@ingest.command("virtuals")
+def ingest_virtuals(
+    start: str = typer.Option(...),
+    end: str = typer.Option(...),
+    force: bool = False,
+    verbose: bool = True,
+) -> None:
+    """Scheduled virtual load/supply by zone (P-59) and DAM offered/scheduled totals (P-30)."""
+    from nyiso_desk.ingest.nyiso_reports import ReportsIngestor
+
+    store, s = _store()
+    ing = ReportsIngestor(store, s, verbose)
+    rprint(f"zonal bid load rows written: {ing.zonal_bid_load(start, end, force=force)}")
+    rprint(f"DAM energy report rows written: {ing.dam_energy(start, end, force=force)}")
+
+
 @ingest.command("outages")
 def ingest_outages(verbose: bool = True) -> None:
     """Archive NYISO's latest generation-outage forecast (no history is served; run daily)."""
@@ -227,6 +249,14 @@ def backfill(
         ("actual zonal load", lambda: ing.load_actual_hourly(start, end)),
         ("DA limiting constraints", lambda: ing.constraints_da_hourly(start, end)),
         ("DA ancillary prices", lambda: ing.as_prices_da_hourly(start, end)),
+        (
+            "scheduled virtuals by zone (P-59)",
+            lambda: _reports(store, s, verbose).zonal_bid_load(start, end),
+        ),
+        (
+            "DAM offered/scheduled totals (P-30)",
+            lambda: _reports(store, s, verbose).dam_energy(start, end),
+        ),
         ("generation outage forecast (latest vintage)", lambda: ing.gen_outages()),
         ("fuel mix", lambda: ing.fuel_mix(start, end)),
         (
@@ -405,6 +435,40 @@ def research_congestion(
         C.narrative_table(n).to_csv(out_dir / f"W4-day-{day}.csv")
         paths.append(C.figure_day(n, out_dir))
     rprint(f"{len(df):,} zone-hours; {len(hourly):,} interface-hours; wrote {len(paths)} figures")
+    for p in paths:
+        rprint(f"wrote {p}")
+
+
+@research.command("virtuals")
+def research_virtuals(
+    start: str = typer.Option("2021-01-01"),
+    end: str = typer.Option("2026-12-01"),
+    out: str = typer.Option("notes/figures"),
+    zone: str = typer.Option("N.Y.C."),
+) -> None:
+    """Note B: scheduled virtuals by zone and hour, their gross P&L, convergence, the monitor check."""
+    from nyiso_desk.research import virtuals as V
+
+    store, _ = _store()
+    out_dir = Path(out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    df = V.load_virtuals(store, start, end)
+    prices = V.load_prices(store, start, end)
+    V.by_year(df).to_csv(out_dir / "B-by-year.csv", index=False)
+    V.by_zone_year(df).to_csv(out_dir / "B-by-zone-year.csv", index=False)
+    V.monthly(df).to_csv(out_dir / "B-monthly.csv", index=False)
+    V.by_hour(df).to_csv(out_dir / "B-by-hour.csv", index=False)
+    V.by_hour(df, zone).to_csv(out_dir / "B-by-hour-focus-zone.csv", index=False)
+    V.convergence_by_zone_year(prices).to_csv(out_dir / "B-convergence.csv", index=False)
+    V.net_position_vs_dart(df).to_csv(out_dir / "B-net-position-vs-dart.csv", index=False)
+    V.offered_vs_scheduled(store, start, end).to_csv(
+        out_dir / "B-offered-vs-scheduled.csv", index=False
+    )
+    V.net_scheduled_load(store, start, end).to_csv(
+        out_dir / "B-net-scheduled-load.csv", index=False
+    )
+    paths = V.make_figures(df, prices, out_dir, zone)
+    rprint(f"{len(df):,} zone-hours of scheduled virtuals; wrote {len(paths)} figures")
     for p in paths:
         rprint(f"wrote {p}")
 
