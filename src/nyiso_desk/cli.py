@@ -344,6 +344,126 @@ def research_dart(
         rprint(f"wrote {p}")
 
 
+@research.command("congestion")
+def research_congestion(
+    start: str = typer.Option("2021-01-01"),
+    end: str = typer.Option("2026-12-01"),
+    year: int = typer.Option(2026, help="year for the top-days tables"),
+    out: str = typer.Option("notes/figures"),
+    days: str = typer.Option(
+        "", help="comma-separated operating days to narrate with a figure each"
+    ),
+) -> None:
+    """Week 4: price decomposition, binding constraints, interface flows, and narrated days."""
+    from nyiso_desk.research import congestion as C
+
+    store, _ = _store()
+    out_dir = Path(out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    df = C.load_components(store, start, end)
+    C.components_by_zone_year(df).to_csv(out_dir / "W4-components-by-zone-year.csv", index=False)
+    pairs = {
+        "N.Y.C. - HUD VL": C.pair_spread(df, "N.Y.C.", "HUD VL"),
+        "HUD VL - WEST": C.pair_spread(df, "HUD VL", "WEST"),
+    }
+    pd.concat(C.spread_summary(sp) for sp in pairs.values()).to_csv(
+        out_dir / "W4-spread-summary.csv", index=False
+    )
+    tops = []
+    for name, sp in pairs.items():
+        for market in ("rt", "da"):
+            for largest in (True, False):
+                t = C.top_spread_days(sp, year, market=market, n=3, largest=largest)
+                t.insert(0, "rank_by", f"{market} {'largest' if largest else 'smallest'}")
+                t.insert(0, "pair", name)
+                tops.append(t)
+    pd.concat(tops).to_csv(out_dir / f"W4-top-days-{year}.csv", index=False)
+    for market in ("da", "rt"):
+        C.binding_summary(store, start, end, market).to_csv(
+            out_dir / f"W4-binding-{market}.csv", index=False
+        )
+    bm = C.binding_by_month(store, start, end, "da")
+    bm.to_csv(out_dir / "W4-binding-by-group-month-da.csv", index=False)
+    hourly = C.interface_hourly(store, start, end)
+    im = C.interface_monthly(hourly)
+    im.to_csv(out_dir / "W4-interface-monthly.csv", index=False)
+    ga = pairs["HUD VL - WEST"]
+    ce_da = C.binding_hours(store, start, end, "CENTRAL EAST%", "da")
+    ce_rt = C.binding_hours(store, start, end, "CENTRAL EAST%", "rt")
+    C.spread_by_binding_state(ga, ce_da, ce_rt).to_csv(
+        out_dir / "W4-ga-spread-by-central-east-state.csv", index=False
+    )
+    paths = [
+        C.figure_components(df, pairs, out_dir),
+        C.figure_binding_by_group(bm, out_dir, "da"),
+        C.figure_central_east(
+            bm[bm["group"] == "Central East"] if not bm.empty else bm, im, ga, out_dir
+        ),
+    ]
+    for day in [d.strip() for d in days.split(",") if d.strip()]:
+        n = C.day_narrative(store, day)
+        C.narrative_table(n).to_csv(out_dir / f"W4-day-{day}.csv")
+        paths.append(C.figure_day(n, out_dir))
+    rprint(f"{len(df):,} zone-hours; {len(hourly):,} interface-hours; wrote {len(paths)} figures")
+    for p in paths:
+        rprint(f"wrote {p}")
+
+
+@research.command("day")
+def research_day(
+    day: str = typer.Option(..., help="operating day, YYYY-MM-DD"),
+    out: str = typer.Option("notes/figures"),
+    top: int = typer.Option(8, help="constraints to list per market"),
+) -> None:
+    """Narrate one operating day: prices, spreads, what bound, flows against limits, load miss."""
+    from nyiso_desk.research import congestion as C
+
+    store, _ = _store()
+    n = C.day_narrative(store, day)
+    tbl = C.narrative_table(n)
+    keep = [
+        c
+        for c in (
+            "rt_WEST",
+            "rt_HUD VL",
+            "rt_N.Y.C.",
+            "G-A_da",
+            "G-A_rt",
+            "J-G_da",
+            "J-G_rt",
+            "CE_flow",
+            "CE_limit",
+            "DS_flow",
+            "DS_limit",
+            "CHPE_flow",
+            "load_act",
+            "load_fcst",
+        )
+        if c in tbl.columns
+    ]
+    print(f"{day}: hour by hour (ET)")
+    print(tbl[keep].to_string())
+    for market in ("da", "rt"):
+        c = n[f"constraints_{market}"]
+        if c.empty:
+            rprint(f"[yellow]no {market.upper()} constraint rows stored for {day}[/yellow]")
+            continue
+        c = c.sort_values("sum_abs_sp", ascending=False).head(top)
+        _print_df(
+            c[["facility", "group", "hours", "mean_abs_sp", "max_abs_sp"]].round(1),
+            f"{market.upper()} binding constraints, by hour-weighted shadow price",
+        )
+    ld = n["load"]
+    if not ld.empty:
+        rprint(
+            f"load: peak actual {ld['load_act'].max():,.0f} MW; pre-close forecast miss "
+            f"mean {ld['miss_mw'].mean():+,.0f} MW, worst hour {ld['miss_mw'].min():+,.0f} MW"
+        )
+    out_dir = Path(out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rprint(f"wrote {C.figure_day(n, out_dir)}")
+
+
 @app.command()
 def smoke() -> None:
     """Make one tiny call per source. No key needed for NYISO or weather."""

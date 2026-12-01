@@ -21,7 +21,8 @@ the plan in `../NYISO-Virtual-Desk-Project-Plan.md`).
 - [x] Settlement mechanics for virtual supply / virtual load with charges
 - [x] Backfill 2021 to date, leakage audit passing on all 2,157 days
 - [x] Week 3: research note A, the day-ahead premium by zone (`notes/A-day-ahead-premium-2021-2026.md`)
-- [ ] Week 4: fundamentals and congestion
+- [x] Week 4: fundamentals and congestion, with 5-minute flows and RT constraints backfilled (`notes/W4-fundamentals-and-congestion.md`)
+- [ ] Week 5: the virtual market from the outside (research note B)
 
 ## Setup
 
@@ -81,6 +82,8 @@ Open-Meteo dates are UTC; the `desk` commands pad the end date by one day so an 
 
 ```bash
 uv run desk research dart      # note A tables (CSV) and figures into notes/figures
+uv run desk research congestion --days 2026-07-01,2026-01-20   # Week 4 tables, figures and narrated days
+uv run desk research day --day 2026-07-01                      # one operating day: prices, what bound, flows vs limits, load miss
 ```
 
 ## Week-2 backfill

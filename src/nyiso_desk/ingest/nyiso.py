@@ -71,7 +71,7 @@ class NYISOIngestor:
     def _chunk_complete(
         self, table: str, time_col: str, lo: pd.Timestamp, hi: pd.Timestamp
     ) -> bool:
-        """A month is complete when its stored rows reach its last day; the current month never is."""
+        """A month is complete when its rows reach its last day and cover its days; the current month never is."""
         latest = self.store.max_where(
             table, time_col, f"{time_col} >= ? AND {time_col} < ?", [lo, hi]
         )
@@ -80,7 +80,16 @@ class NYISOIngestor:
         latest = pd.Timestamp(latest)
         if latest.tzinfo is None:
             latest = latest.tz_localize("UTC")
-        return latest >= hi - pd.Timedelta(days=1)
+        if latest < hi - pd.Timedelta(days=1):
+            return False
+        # A month whose last day is present can still have a hole in the middle (a failed daily
+        # file): every feed here posts daily, so require (almost) every day to be present too.
+        days = self.store.scalar(
+            f"SELECT count(DISTINCT CAST({time_col} AS DATE)) FROM {table} "
+            f"WHERE {time_col} >= ? AND {time_col} < ?",
+            [lo, hi],
+        )
+        return int(days or 0) >= (hi - lo).days - 1
 
     def _da_publish(self, interval_start: pd.Series) -> pd.Series:
         hh, mm = self.settings.market.da_results
