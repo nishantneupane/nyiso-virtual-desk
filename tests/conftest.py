@@ -1,8 +1,8 @@
 import pandas as pd
 import pytest
 
-from pjm_desk.config import load_settings
-from pjm_desk.store import Store
+from nyiso_desk.config import load_settings
+from nyiso_desk.store import Store
 
 TZ = "America/New_York"
 

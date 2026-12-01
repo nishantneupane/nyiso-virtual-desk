@@ -1,0 +1,301 @@
+"""`desk` command line: ingest, inspect, audit."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pandas as pd
+import typer
+from rich import print as rprint
+from rich.table import Table
+
+from nyiso_desk import clock
+from nyiso_desk.config import load_settings
+from nyiso_desk.pit import LeakageError, build_information_set
+from nyiso_desk.store import Store
+
+app = typer.Typer(
+    help="NYISO virtual desk: data layer and point-in-time tooling.", no_args_is_help=True
+)
+ingest = typer.Typer(
+    help="Pull public NYISO, weather and gas data into the store.", no_args_is_help=True
+)
+app.add_typer(ingest, name="ingest")
+
+
+def _store() -> tuple[Store, object]:
+    s = load_settings()
+    return Store(s.db_path), s
+
+
+def _nyiso(store, settings, verbose: bool):
+    from nyiso_desk.ingest.nyiso import NYISOIngestor
+
+    return NYISOIngestor(store, settings, verbose=verbose)
+
+
+def _print_df(df: pd.DataFrame, title: str, max_rows: int = 40) -> None:
+    t = Table(title=title)
+    for c in df.columns:
+        t.add_column(str(c))
+    for _, row in df.head(max_rows).iterrows():
+        t.add_row(*[str(v) for v in row.tolist()])
+    rprint(t)
+
+
+def _pad_utc(end: str) -> str:
+    """Open-Meteo dates are UTC; pad one day so the last Eastern hours of `end` are covered."""
+    return (pd.Timestamp(end) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+@app.command()
+def init_db() -> None:
+    """Create the DuckDB file and schema."""
+    store, s = _store()
+    rprint(f"[green]schema ready[/green] at {s.db_path} ({len(store.tables())} tables)")
+
+
+@app.command()
+def coverage() -> None:
+    """Row counts and time span per table."""
+    store, _ = _store()
+    _print_df(store.coverage(), "store coverage")
+
+
+@app.command()
+def nodes() -> None:
+    """List the configured zones."""
+    _, s = _store()
+    _print_df(
+        pd.DataFrame([{"group": n.group, "id": n.id, "name": n.name} for n in s.nodes]),
+        f"{s.market.name} zones",
+    )
+
+
+@ingest.command("lmp")
+def ingest_lmp(
+    market: str = typer.Option("da", help="da | rt5 | rth"),
+    start: str = typer.Option(...),
+    end: str = typer.Option(...),
+    force: bool = False,
+    verbose: bool = True,
+) -> None:
+    store, s = _store()
+    ing = _nyiso(store, s, verbose)
+    fn = {"da": ing.lmp_da_hourly, "rt5": ing.lmp_rt_5min, "rth": ing.lmp_rt_hourly}[market]
+    rprint(f"rows written: {fn(start, end, force=force)}")
+
+
+@ingest.command("load-forecast")
+def ingest_load_forecast(
+    start: str = typer.Option(...),
+    end: str = typer.Option(...),
+    force: bool = False,
+    verbose: bool = True,
+) -> None:
+    """Daily zonal load forecast vintages (dates are publish days)."""
+    store, s = _store()
+    rprint(f"rows written: {_nyiso(store, s, verbose).load_forecast(start, end, force=force)}")
+
+
+@ingest.command("btm-solar")
+def ingest_btm_solar(
+    start: str = typer.Option(...),
+    end: str = typer.Option(...),
+    force: bool = False,
+    verbose: bool = True,
+) -> None:
+    """Behind-the-meter solar forecast vintages by zone."""
+    store, s = _store()
+    rprint(f"rows written: {_nyiso(store, s, verbose).btm_solar_forecast(start, end, force=force)}")
+
+
+@ingest.command("load-actual")
+def ingest_load_actual(
+    start: str = typer.Option(...),
+    end: str = typer.Option(...),
+    force: bool = False,
+    verbose: bool = True,
+) -> None:
+    store, s = _store()
+    rprint(f"rows written: {_nyiso(store, s, verbose).load_actual_hourly(start, end, force=force)}")
+
+
+@ingest.command("flows")
+def ingest_flows(
+    start: str = typer.Option(...),
+    end: str = typer.Option(...),
+    force: bool = False,
+    verbose: bool = True,
+) -> None:
+    """5-minute interface flows and limits."""
+    store, s = _store()
+    rprint(f"rows written: {_nyiso(store, s, verbose).interface_flows(start, end, force=force)}")
+
+
+@ingest.command("constraints")
+def ingest_constraints(
+    market: str = typer.Option("da", help="da | rt"),
+    start: str = typer.Option(...),
+    end: str = typer.Option(...),
+    force: bool = False,
+    verbose: bool = True,
+) -> None:
+    store, s = _store()
+    ing = _nyiso(store, s, verbose)
+    fn = {"da": ing.constraints_da_hourly, "rt": ing.constraints_rt_5min}[market]
+    rprint(f"rows written: {fn(start, end, force=force)}")
+
+
+@ingest.command("as-prices")
+def ingest_as_prices(
+    start: str = typer.Option(...),
+    end: str = typer.Option(...),
+    force: bool = False,
+    verbose: bool = True,
+) -> None:
+    store, s = _store()
+    rprint(
+        f"rows written: {_nyiso(store, s, verbose).as_prices_da_hourly(start, end, force=force)}"
+    )
+
+
+@ingest.command("outages")
+def ingest_outages(verbose: bool = True) -> None:
+    """Archive NYISO's latest generation-outage forecast (no history is served; run daily)."""
+    store, s = _store()
+    rprint(f"rows written: {_nyiso(store, s, verbose).gen_outages()}")
+
+
+@ingest.command("fuel-mix")
+def ingest_fuel_mix(
+    start: str = typer.Option(...),
+    end: str = typer.Option(...),
+    force: bool = False,
+    verbose: bool = True,
+) -> None:
+    store, s = _store()
+    rprint(f"rows written: {_nyiso(store, s, verbose).fuel_mix(start, end, force=force)}")
+
+
+@ingest.command("weather")
+def ingest_weather(
+    start: str = typer.Option(...),
+    end: str = typer.Option(...),
+    actuals: bool = True,
+    forecasts: bool = True,
+) -> None:
+    """Open-Meteo actuals and archived forecasts for all stations (dates inclusive)."""
+    from nyiso_desk.ingest.weather import WeatherIngestor
+
+    store, s = _store()
+    w = WeatherIngestor(store, s)
+    if actuals:
+        rprint(f"actual rows: {w.actuals(start, _pad_utc(end))}")
+    if forecasts:
+        rprint(f"forecast rows: {w.forecasts(start, _pad_utc(end))}")
+
+
+@ingest.command("gas")
+def ingest_gas(start: str = typer.Option(...), end: str = typer.Option(...)) -> None:
+    from nyiso_desk.ingest.gas import GasIngestor
+
+    store, s = _store()
+    rprint(f"rows written: {GasIngestor(store, s).henry_hub_daily(start, end)}")
+
+
+@app.command()
+def backfill(
+    start: str = typer.Option("2021-01-01"),
+    end: str = typer.Option(None),
+    rt5: bool = typer.Option(False, help="also pull 5-minute RT prices and flows (large)"),
+    verbose: bool = True,
+) -> None:
+    """The Week-2 backfill in one command. Each step is isolated; failures are reported, not fatal."""
+    from nyiso_desk.ingest.gas import GasIngestor
+    from nyiso_desk.ingest.weather import WeatherIngestor
+
+    store, s = _store()
+    end = end or str(date.today())
+    ing = _nyiso(store, s, verbose)
+    steps = [
+        ("DA zonal prices", lambda: ing.lmp_da_hourly(start, end)),
+        ("RT hourly zonal prices", lambda: ing.lmp_rt_hourly(start, end)),
+        ("load forecast vintages", lambda: ing.load_forecast(start, end)),
+        ("BTM solar forecast vintages", lambda: ing.btm_solar_forecast(start, end)),
+        ("actual zonal load", lambda: ing.load_actual_hourly(start, end)),
+        ("DA limiting constraints", lambda: ing.constraints_da_hourly(start, end)),
+        ("DA ancillary prices", lambda: ing.as_prices_da_hourly(start, end)),
+        ("generation outage forecast (latest vintage)", lambda: ing.gen_outages()),
+        ("fuel mix", lambda: ing.fuel_mix(start, end)),
+        (
+            "weather actuals",
+            lambda: WeatherIngestor(store, s).actuals(
+                start, (pd.Timestamp(end) - pd.Timedelta(days=6)).strftime("%Y-%m-%d")
+            ),
+        ),
+        ("weather forecasts", lambda: WeatherIngestor(store, s).forecasts(start, _pad_utc(end))),
+    ]
+    if rt5:
+        steps.insert(2, ("RT 5-minute zonal prices", lambda: ing.lmp_rt_5min(start, end)))
+        steps.insert(3, ("interface flows 5-minute", lambda: ing.interface_flows(start, end)))
+        steps.insert(4, ("RT limiting constraints", lambda: ing.constraints_rt_5min(start, end)))
+    if s.eia_api_key:
+        steps.append(("Henry Hub", lambda: GasIngestor(store, s).henry_hub_daily(start, end)))
+    for name, fn in steps:
+        try:
+            rprint(f"[bold]{name}[/bold]: {fn()} rows")
+        except Exception as exc:  # noqa: BLE001 - report and continue
+            rprint(f"[red]{name} failed:[/red] {exc}")
+    _print_df(store.coverage(), "store coverage")
+
+
+@app.command()
+def pit(day: str = typer.Option(..., help="operating day, YYYY-MM-DD"), show: int = 8) -> None:
+    """Build the pre-close information set for an operating day and audit it for leakage."""
+    store, _ = _store()
+    info = build_information_set(store, day)
+    rprint(f"operating day {info.operating_day}, cutoff {info.cutoff}, hours {len(info.hours)}")
+    rprint(f"feature rows: {len(info.features)}, outcome rows: {len(info.outcomes)}")
+    try:
+        info.audit()
+        rprint("[green]leakage audit passed[/green]")
+    except LeakageError as exc:
+        rprint(f"[red]LEAKAGE:[/red] {exc}")
+        raise typer.Exit(code=1)
+    if not info.features.empty:
+        summary = (
+            info.features.groupby("feature")
+            .agg(rows=("value", "size"), last_publish=("publish_time", "max"))
+            .reset_index()
+        )
+        _print_df(summary, "features by publish time", max_rows=80)
+        wide = info.wide()
+        rprint(wide.iloc[:show, : min(8, wide.shape[1])])
+    if not info.outcomes.empty:
+        rprint(info.outcomes.head(show))
+
+
+@app.command()
+def smoke() -> None:
+    """Make one tiny call per source. No key needed for NYISO or weather."""
+    store, s = _store()
+    rprint(
+        f"market {s.market.name}, close {s.market.da_close[0]:02d}:{s.market.da_close[1]:02d} ET on D-1   EIA_API_KEY: {'set' if s.eia_api_key else '[yellow]missing (optional)[/yellow]'}"
+    )
+    from nyiso_desk.ingest.weather import WeatherIngestor
+
+    d = (date.today() - timedelta(days=3)).isoformat()
+    n = _nyiso(store, s, False).lmp_da_hourly(
+        d, (date.today() - timedelta(days=2)).isoformat(), force=True
+    )
+    rprint(f"NYISO DA zonal prices for {d}: [green]{n} rows[/green]")
+    n = WeatherIngestor(store, s).forecasts(d, d)
+    rprint(f"Open-Meteo archived forecasts for {d}: [green]{n} rows[/green]")
+    rprint(
+        f"next DA close you are modeling against: {clock.da_close(date.today() + timedelta(days=1))}"
+    )
+
+
+if __name__ == "__main__":
+    app()

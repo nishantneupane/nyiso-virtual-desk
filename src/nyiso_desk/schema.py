@@ -1,9 +1,9 @@
 """DuckDB schema. Every table that can feed a forecast carries a publish_time column.
 
-publish_time answers one question: when did this row become public? The point-in-time
-query filters on it, so the honesty of every backtest rests on these columns being filled
+publish_time answers one question: when did this row become public? The point-in-time query
+filters on it, so the honesty of every backtest rests on these columns being filled
 conservatively. Feeds with a real publish timestamp use it; feeds without one use the
-assumptions in desk.yaml (publish_lags).
+assumptions in desk.yaml.
 """
 
 from __future__ import annotations
@@ -21,11 +21,11 @@ CONSTRAINT_COLUMNS = (
 )
 
 TABLES: dict[str, str] = {
-    # Prices
+    # Prices (zonal LBMP with energy / congestion / loss components)
     "lmp_da_hourly": LMP_COLUMNS,
     "lmp_rt_5min": LMP_COLUMNS,
     "lmp_rt_hourly": LMP_COLUMNS,
-    # Load
+    # Load: forecast vintages (NYISO's daily file, system and zonal) and actuals
     "load_forecast": (
         "publish_time TIMESTAMPTZ, interval_start TIMESTAMPTZ, area VARCHAR, load_mw DOUBLE, "
         "PRIMARY KEY (publish_time, interval_start, area)"
@@ -34,33 +34,34 @@ TABLES: dict[str, str] = {
         "interval_start TIMESTAMPTZ, area VARCHAR, load_mw DOUBLE, is_verified BOOLEAN, "
         "publish_time TIMESTAMPTZ, PRIMARY KEY (interval_start, area)"
     ),
-    # Renewables (forecast vintages; PJM only serves the last 30 days, so archive continuously)
+    # Renewables: NYISO behind-the-meter solar forecast vintages, by zone
     "renewable_forecast": (
         "publish_time TIMESTAMPTZ, interval_start TIMESTAMPTZ, kind VARCHAR, forecast_mw DOUBLE, "
         "PRIMARY KEY (publish_time, interval_start, kind)"
     ),
-    # Outages (daily, published 06:00 ET)
+    # Outages: NYISO generation outage forecast (daily, system level, with publish time)
     "gen_outages": (
         "publish_time TIMESTAMPTZ, interval_start TIMESTAMPTZ, region VARCHAR, planned_mw DOUBLE, "
         "maintenance_mw DOUBLE, forced_mw DOUBLE, total_mw DOUBLE, "
         "PRIMARY KEY (publish_time, interval_start, region)"
     ),
-    # Congestion
+    # Congestion: limiting constraints and interface flows
     "constraints_da_hourly": CONSTRAINT_COLUMNS,
     "constraints_rt_5min": CONSTRAINT_COLUMNS,
-    # Virtual activity (study data, lagged)
-    "virtuals_cleared_daily": (
-        "interval_start TIMESTAMPTZ, inc_mw DOUBLE, dec_mw DOUBLE, utc_mw DOUBLE, "
-        "publish_time TIMESTAMPTZ, PRIMARY KEY (interval_start)"
+    "interface_flows_5min": (
+        "interval_start TIMESTAMPTZ, interface VARCHAR, point_id BIGINT, flow_mw DOUBLE, "
+        "pos_limit_mw DOUBLE, neg_limit_mw DOUBLE, publish_time TIMESTAMPTZ, "
+        "PRIMARY KEY (interval_start, point_id)"
     ),
-    "inc_dec_bids_hourly": (
-        "interval_start TIMESTAMPTZ, modified_time TIMESTAMPTZ, price_point DOUBLE, "
-        "inc_mw DOUBLE, dec_mw DOUBLE, publish_time TIMESTAMPTZ, "
-        "PRIMARY KEY (interval_start, modified_time, price_point)"
+    # Ancillary services (day-ahead, by zone and product)
+    "as_prices_da_hourly": (
+        "interval_start TIMESTAMPTZ, zone VARCHAR, product VARCHAR, price DOUBLE, "
+        "publish_time TIMESTAMPTZ, PRIMARY KEY (interval_start, zone, product)"
     ),
-    "demand_bids_hourly": (
-        "interval_start TIMESTAMPTZ, area VARCHAR, demand_bid_mw DOUBLE, publish_time TIMESTAMPTZ, "
-        "PRIMARY KEY (interval_start, area)"
+    # Generation by fuel, 5-minute
+    "fuel_mix_5min": (
+        "interval_start TIMESTAMPTZ, fuel VARCHAR, mw DOUBLE, publish_time TIMESTAMPTZ, "
+        "PRIMARY KEY (interval_start, fuel)"
     ),
     # Weather
     "weather_forecast": (

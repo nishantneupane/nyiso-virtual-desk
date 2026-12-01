@@ -1,6 +1,6 @@
 import pandas as pd
 
-from pjm_desk import settle
+from nyiso_desk import settle
 from tests.conftest import et
 
 

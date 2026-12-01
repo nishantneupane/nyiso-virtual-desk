@@ -14,9 +14,9 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from pjm_desk import clock
-from pjm_desk.config import TZ
-from pjm_desk.store import Store
+from nyiso_desk import clock
+from nyiso_desk.config import TZ
+from nyiso_desk.store import Store
 
 FEATURE_COLUMNS = ["interval_start", "node_id", "feature", "value", "publish_time"]
 

@@ -10,9 +10,9 @@ from __future__ import annotations
 import pandas as pd
 import requests
 
-from pjm_desk.config import Settings
-from pjm_desk.ingest.common import archive_raw
-from pjm_desk.store import Store
+from nyiso_desk.config import Settings
+from nyiso_desk.ingest.common import archive_raw
+from nyiso_desk.store import Store
 
 EIA_URL = "https://api.eia.gov/v2/natural-gas/pri/fut/data/"
 SERIES = {"henry_hub_spot": "RNGWHHD"}

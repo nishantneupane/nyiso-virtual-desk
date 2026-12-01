@@ -4,54 +4,70 @@ from dataclasses import replace
 
 import pandas as pd
 
-from pjm_desk.ingest.pjm import PJMIngestor
-from pjm_desk.ingest.weather import WeatherIngestor
+from nyiso_desk.ingest.nyiso import NYISOIngestor
+from nyiso_desk.ingest.weather import WeatherIngestor
 from tests.conftest import et
 
 
-def test_lmp_frame_stamps_da_publish_time_on_dst_day(store, settings):
-    ing = PJMIngestor(store, settings)
+def test_lmp_frame_maps_zones_and_stamps_da_publish_time_on_dst_day(store, settings):
+    ing = NYISOIngestor(store, settings)
     hours = pd.date_range(
         et("2026-03-08 00:00"), et("2026-03-09 00:00"), freq="h", inclusive="left"
     )
-    raw = pd.DataFrame(
+    zone = pd.DataFrame(
         {
             "Interval Start": hours,
             "Interval End": hours + pd.Timedelta(hours=1),
             "Market": "DAY_AHEAD_HOURLY",
-            "Location Id": "51217",
-            "Location Name": "WESTERN HUB",
-            "Location Type": "HUB",
+            "Location": "N.Y.C.",
+            "Location Type": "Zone",
             "LMP": 30.0,
             "Energy": 28.0,
             "Congestion": 1.0,
             "Loss": 1.0,
         }
     )
-    out = ing._lmp_frame(raw, ing._da_publish)
-    assert len(out) == 23
-    assert out["node_id"].iloc[0] == 51217
-    assert (out["publish_time"].dt.tz_convert("America/New_York") == et("2026-03-07 13:30")).all()
+    gen = zone.assign(**{"Location": "FOO_GT_1", "Location Type": "Generator"})
+    out = ing._lmp_frame(pd.concat([zone, gen], ignore_index=True), ing._da_publish)
+    assert len(out) == 23  # generator rows are dropped; DST day has 23 hours
+    assert set(out["node_id"]) == {61761}
+    assert (out["publish_time"].dt.tz_convert("America/New_York") == et("2026-03-07 11:00")).all()
     store.upsert("lmp_da_hourly", out)
     assert store.count_where("lmp_da_hourly", "1=1") == 23
 
 
-def test_load_forecast_melt(store, settings):
-    ing = PJMIngestor(store, settings)
+def test_zonal_load_forecast_keeps_nyiso_zone_spelling(store, settings):
+    ing = NYISOIngestor(store, settings)
     raw = pd.DataFrame(
         {
-            "Publish Time": [et("2026-07-14 09:00")] * 2,
             "Interval Start": [et("2026-07-15 00:00"), et("2026-07-15 01:00")],
             "Interval End": [et("2026-07-15 01:00"), et("2026-07-15 02:00")],
-            "RTO": [100000.0, 98000.0],
-            "MIDATL": [50000.0, 49000.0],
-            "PECO": [6000.0, 5900.0],
+            "Publish Time": [et("2026-07-14 07:00")] * 2,
+            "NYISO": [14430.0, 13920.0],
+            "Capitl": [1169.0, 1141.0],
+            "N.Y.C.": [4617.0, 4407.0],
+            "Hud Vl": [996.0, 964.0],
         }
     )
-    out = ing._load_forecast_frame(raw)
-    assert set(out["area"]) == {"RTO", "MIDATL", "PECO"}
-    assert len(out) == 6
-    store.upsert("load_forecast", out)
+    long = ing._zone_long(raw, "load_mw")
+    assert set(long["area"]) == {"NYISO", "CAPITL", "N.Y.C.", "HUD VL"}
+    assert len(long) == 8
+    store.upsert("load_forecast", long[["publish_time", "interval_start", "area", "load_mw"]])
+
+
+def test_actual_load_is_aggregated_to_hours(store, settings):
+    ing = NYISOIngestor(store, settings)
+    times = pd.date_range(
+        et("2026-07-15 00:00"), periods=24, freq="5min"
+    )  # two hours of 5-minute data
+    raw = pd.DataFrame(
+        {"Time": times, "Load": [100.0] * 12 + [200.0] * 12, "N.Y.C.": [40.0] * 12 + [60.0] * 12}
+    )
+    long = ing._zone_long(raw.rename(columns={"Load": "NYISO"}), "load_mw")
+    long["interval_start"] = long["interval_start"].dt.floor("h")
+    out = long.groupby(["interval_start", "area"], as_index=False)["load_mw"].mean()
+    assert len(out) == 4
+    assert out[out["area"] == "NYISO"]["load_mw"].tolist() == [100.0, 200.0]
 
 
 def test_weather_forecast_publish_time(store, settings, monkeypatch):

@@ -11,7 +11,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from pjm_desk import schema
+from nyiso_desk import schema
 
 
 class Store:
@@ -35,8 +35,9 @@ class Store:
         return self.con.execute(sql, params or []).df()
 
     def scalar(self, sql: str, params: list | tuple | None = None):
-        row = self.con.execute(sql, params or []).fetchone()
-        return None if row is None else row[0]
+        # fetchall() drains the result; a dangling fetchone() leaves the connection busy.
+        rows = self.con.execute(sql, params or []).fetchall()
+        return None if not rows else rows[0][0]
 
     def upsert(self, table: str, df: pd.DataFrame) -> int:
         """Insert rows, replacing any that share the table's primary key. Returns rows written."""
@@ -66,6 +67,9 @@ class Store:
 
     def count_where(self, table: str, where: str, params: list | tuple | None = None) -> int:
         return int(self.scalar(f"SELECT count(*) FROM {table} WHERE {where}", params) or 0)
+
+    def max_where(self, table: str, column: str, where: str, params: list | tuple | None = None):
+        return self.scalar(f"SELECT max({column}) FROM {table} WHERE {where}", params)
 
     def coverage(self) -> pd.DataFrame:
         """Row counts and time span per table, for a quick look at what has been ingested."""

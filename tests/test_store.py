@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from pjm_desk import schema
+from nyiso_desk import schema
 from tests.conftest import et
 
 

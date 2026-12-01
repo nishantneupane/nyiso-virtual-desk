@@ -1,8 +1,9 @@
-"""PJM time conventions.
+"""Market time conventions.
 
-PJM runs on Eastern Prevailing Time. Operating days have 24 hours except the DST change days,
-which have 23 (spring) or 25 (autumn). Every function here works in wall-clock terms where the
-market does (bid close, results posting) and in absolute terms where physics does (hour grid).
+NYISO runs on Eastern Prevailing Time. Operating days have 24 hours except the DST change days,
+which have 23 (spring) or 25 (autumn). Functions here work in wall-clock terms where the market
+does (bid close, results posting) and in absolute terms where physics does (hour grid). The
+close and results times come from desk.yaml, so the same code serves another market by config.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from pjm_desk.config import DA_CLOSE, TZ
+from nyiso_desk.config import TZ, load_settings
 
 
 def parse_day(day: str | date | datetime | pd.Timestamp) -> date:
@@ -25,21 +26,18 @@ def parse_day(day: str | date | datetime | pd.Timestamp) -> date:
 
 
 def wall_time(day: date, hh: int, mm: int = 0) -> pd.Timestamp:
-    """A wall-clock time on a given day, localized to Eastern Prevailing Time."""
+    """A wall-clock time on a given day, localized to the market's prevailing time."""
     return pd.Timestamp(datetime.combine(day, time(hh, mm))).tz_localize(TZ)
 
 
 def day_bounds(day: date) -> tuple[pd.Timestamp, pd.Timestamp]:
     """[start, end) of the operating day in absolute time."""
-    start = wall_time(day, 0, 0)
-    end = wall_time(day + timedelta(days=1), 0, 0)
-    return start, end
+    return wall_time(day, 0, 0), wall_time(day + timedelta(days=1), 0, 0)
 
 
 def operating_day_hours(day: str | date) -> pd.DatetimeIndex:
     """Hour-beginning timestamps of an operating day: 23, 24 or 25 of them."""
-    d = parse_day(day)
-    start, end = day_bounds(d)
+    start, end = day_bounds(parse_day(day))
     grid = pd.date_range(start.tz_convert("UTC"), end.tz_convert("UTC"), freq="h", inclusive="left")
     return grid.tz_convert(TZ)
 
@@ -56,15 +54,15 @@ def operating_day_of(ts: pd.Timestamp) -> date:
 
 
 def da_close(day: str | date) -> pd.Timestamp:
-    """PJM day-ahead bid close for an operating day: 10:30 ET on the day before."""
-    d = parse_day(day)
-    return wall_time(d - timedelta(days=1), *DA_CLOSE)
+    """Day-ahead bid close for an operating day: desk.yaml market.da_close on the day before."""
+    hh, mm = load_settings().market.da_close
+    return wall_time(parse_day(day) - timedelta(days=1), hh, mm)
 
 
-def da_results(day: str | date, local_time: tuple[int, int] = (13, 30)) -> pd.Timestamp:
+def da_results(day: str | date, local_time: tuple[int, int] | None = None) -> pd.Timestamp:
     """Earliest time we assume day-ahead results for an operating day are public."""
-    d = parse_day(day)
-    return wall_time(d - timedelta(days=1), *local_time)
+    hh, mm = local_time or load_settings().market.da_results
+    return wall_time(parse_day(day) - timedelta(days=1), hh, mm)
 
 
 def shift_wall_series(ts: pd.Series, days: int, hh: int, mm: int) -> pd.Series:

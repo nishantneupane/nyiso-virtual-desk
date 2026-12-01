@@ -13,9 +13,9 @@ import time
 import pandas as pd
 import requests
 
-from pjm_desk.config import Settings
-from pjm_desk.ingest.common import archive_raw
-from pjm_desk.store import Store
+from nyiso_desk.config import Settings
+from nyiso_desk.ingest.common import archive_raw, month_chunks
+from nyiso_desk.store import Store
 
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 PREVIOUS_RUNS_URL = "https://previous-runs-api.open-meteo.com/v1/forecast"
@@ -40,6 +40,25 @@ class WeatherIngestor:
         time.sleep(self.pause_s)
         return r.json()
 
+    def _complete(self, table: str, lo: pd.Timestamp, hi: pd.Timestamp) -> bool:
+        latest = self.store.max_where(
+            table, "interval_start", "interval_start >= ? AND interval_start < ?", [lo, hi]
+        )
+        if latest is None:
+            return False
+        latest = pd.Timestamp(latest)
+        latest = latest.tz_localize("UTC") if latest.tzinfo is None else latest
+        return latest >= hi - pd.Timedelta(days=1)
+
+    def _chunks(self, start: str, end: str, table: str, force: bool):
+        """Month chunks of [start, end] (inclusive dates, UTC) that are not already stored."""
+        end_excl = (pd.Timestamp(end) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        for cs, ce in month_chunks(start, end_excl):
+            lo, hi = cs.tz_localize("UTC"), ce.tz_localize("UTC")
+            if not force and self._complete(table, lo, hi):
+                continue
+            yield cs.strftime("%Y-%m-%d"), (ce - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+
     @staticmethod
     def _hourly_frame(payload: dict) -> pd.DataFrame:
         hourly = payload["hourly"]
@@ -47,8 +66,14 @@ class WeatherIngestor:
         df["interval_start"] = pd.to_datetime(df.pop("time"), utc=True)
         return df
 
-    def actuals(self, start: str, end: str) -> int:
-        """Hourly actuals for [start, end] dates (inclusive), all stations."""
+    def actuals(self, start: str, end: str, force: bool = False) -> int:
+        """Hourly actuals for [start, end] dates (inclusive), all stations. Resumes by month."""
+        written = 0
+        for cs, ce in self._chunks(start, end, "weather_actual", force):
+            written += self._actuals_chunk(cs, ce)
+        return written
+
+    def _actuals_chunk(self, start: str, end: str) -> int:
         lag = pd.Timedelta(hours=1, days=self.settings.lags.weather_actual_days)
         written = 0
         for st in self.settings.stations:
@@ -80,8 +105,14 @@ class WeatherIngestor:
             )
         return written
 
-    def forecasts(self, start: str, end: str) -> int:
-        """Archived forecasts for [start, end] dates (inclusive), all stations and lead days."""
+    def forecasts(self, start: str, end: str, force: bool = False) -> int:
+        """Archived forecasts for [start, end] dates (inclusive), all stations and lead days. Resumes by month."""
+        written = 0
+        for cs, ce in self._chunks(start, end, "weather_forecast", force):
+            written += self._forecasts_chunk(cs, ce)
+        return written
+
+    def _forecasts_chunk(self, start: str, end: str) -> int:
         latency = pd.Timedelta(hours=self.settings.weather_latency_hours)
         written = 0
         for st in self.settings.stations:
