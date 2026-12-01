@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from pathlib import Path
 
 import pandas as pd
 import typer
@@ -308,6 +309,39 @@ def audit(
         rprint(f"[red]{d}[/red] {msg}")
     if failed:
         raise typer.Exit(code=1)
+
+
+research = typer.Typer(
+    help="Research notes: compute tables and figures from the store.", no_args_is_help=True
+)
+app.add_typer(research, name="research")
+
+
+@research.command("dart")
+def research_dart(
+    start: str = typer.Option("2021-01-01"),
+    end: str = typer.Option("2026-12-01"),
+    out: str = typer.Option("notes/figures"),
+    zone: str = typer.Option("N.Y.C."),
+) -> None:
+    """Note A: the day-ahead premium by zone. Writes tables (CSV) and four figures."""
+    from nyiso_desk.research import dart as R
+
+    store, _ = _store()
+    df = R.load_dart(store, start, end)
+    out_dir = Path(out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    R.by_zone_year(df).to_csv(out_dir / "A-by-zone-year.csv", index=False)
+    R.tail_contribution(df).to_csv(out_dir / "A-tail-contribution.csv", index=False)
+    R.by_hour_season(df, zone).to_csv(out_dir / "A-hour-season.csv", index=False)
+    R.monthly(df).to_csv(out_dir / "A-monthly.csv", index=False)
+    R.events(df, zone).to_csv(out_dir / "A-events.csv", index=False)
+    paths = R.make_figures(df, out_dir, zone_focus=zone)
+    rprint(
+        f"{len(df):,} zone-hours from {df['interval_start'].min()} to {df['interval_start'].max()}"
+    )
+    for p in paths:
+        rprint(f"wrote {p}")
 
 
 @app.command()

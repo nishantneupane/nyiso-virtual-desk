@@ -19,8 +19,9 @@ the plan in `../NYISO-Virtual-Desk-Project-Plan.md`).
 - [x] Point-in-time information set with a leakage audit, tested against deliberate traps
 - [x] Ingestion: NYISO (prices, load forecast vintages, BTM solar, actual load, constraints, flows, ancillary prices, outages, fuel mix), Open-Meteo, EIA
 - [x] Settlement mechanics for virtual supply / virtual load with charges
-- [ ] Backfill 2021 to date
-- [ ] Week 3: DART study and research note A
+- [x] Backfill 2021 to date, leakage audit passing on all 2,157 days
+- [x] Week 3: research note A, the day-ahead premium by zone (`notes/A-day-ahead-premium-2021-2026.md`)
+- [ ] Week 4: fundamentals and congestion
 
 ## Setup
 
@@ -75,6 +76,12 @@ Publish-time assumptions live in `desk.yaml`:
 | EIA Henry Hub daily | trade date + 7 days | EIA refreshes the daily series weekly |
 
 Open-Meteo dates are UTC; the `desk` commands pad the end date by one day so an Eastern operating day is fully covered.
+
+## Research
+
+```bash
+uv run desk research dart      # note A tables (CSV) and figures into notes/figures
+```
 
 ## Week-2 backfill
 
