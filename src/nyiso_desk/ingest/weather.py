@@ -34,11 +34,25 @@ class WeatherIngestor:
         self.session = session or requests.Session()
         self.pause_s = pause_s
 
-    def _get(self, url: str, params: dict) -> dict:
-        r = self.session.get(url, params=params, timeout=60)
-        r.raise_for_status()
-        time.sleep(self.pause_s)
-        return r.json()
+    def _get(self, url: str, params: dict, attempts: int = 4) -> dict:
+        """GET with backoff: the archive endpoints occasionally drop long-running connections."""
+        delay = 2.0
+        for attempt in range(1, attempts + 1):
+            try:
+                r = self.session.get(url, params=params, timeout=120)
+                if r.status_code == 429 or r.status_code >= 500:
+                    raise requests.HTTPError(f"{r.status_code} from Open-Meteo", response=r)
+                r.raise_for_status()
+                time.sleep(self.pause_s)
+                return r.json()
+            except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as exc:
+                if attempt == attempts:
+                    raise
+                time.sleep(delay)
+                delay *= 3
+                self.session = requests.Session()
+                last = exc  # noqa: F841 - kept for debugging
+        raise RuntimeError("unreachable")
 
     def _complete(self, table: str, lo: pd.Timestamp, hi: pd.Timestamp) -> bool:
         latest = self.store.max_where(

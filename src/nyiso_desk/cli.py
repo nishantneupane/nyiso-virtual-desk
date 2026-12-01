@@ -277,6 +277,40 @@ def pit(day: str = typer.Option(..., help="operating day, YYYY-MM-DD"), show: in
 
 
 @app.command()
+def audit(
+    start: str = typer.Option(...), end: str = typer.Option(None), show_failures: int = 10
+) -> None:
+    """Build the information set for every operating day in [start, end] and run the leakage audit."""
+    store, _ = _store()
+    end = end or str(date.today() - timedelta(days=1))
+    days = pd.date_range(start, end, freq="D")
+    failed: list[tuple[str, str]] = []
+    empty_outcomes = 0
+    feature_counts: list[int] = []
+    for d in days:
+        info = build_information_set(store, d.date())
+        feature_counts.append(len(info.features))
+        if info.outcomes.empty:
+            empty_outcomes += 1
+        try:
+            info.audit()
+        except LeakageError as exc:
+            failed.append((str(d.date()), str(exc)[:160]))
+    rprint(
+        f"days audited: {len(days)}   passed: {len(days) - len(failed)}   failed: {len(failed)}   days without outcomes: {empty_outcomes}"
+    )
+    if feature_counts:
+        fc = pd.Series(feature_counts)
+        rprint(
+            f"feature rows per day: min {int(fc.min())}, median {int(fc.median())}, max {int(fc.max())}, days with zero features: {int((fc == 0).sum())}"
+        )
+    for d, msg in failed[:show_failures]:
+        rprint(f"[red]{d}[/red] {msg}")
+    if failed:
+        raise typer.Exit(code=1)
+
+
+@app.command()
 def smoke() -> None:
     """Make one tiny call per source. No key needed for NYISO or weather."""
     store, s = _store()

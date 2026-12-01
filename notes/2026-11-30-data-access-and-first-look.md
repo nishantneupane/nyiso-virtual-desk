@@ -16,7 +16,7 @@ Weather (Open-Meteo) needs no key and serves archived forecasts as "previous day
 
 - **The information cutoff drives everything.** NYISO bids are due at 05:00 ET on the day before. With a six-hour model latency assumption, the lead-1 weather run never qualifies for any hour of the operating day; the point-in-time query falls back to lead 2 automatically. The load forecast that qualifies is the file NYISO issued at about 07:00 two days before the operating day, not the one from the previous morning.
 - **The leakage audit passes on real data.** For operating day 20 Nov 2026 the information set held 2,016 feature rows, the latest-published of which was stamped exactly at the 05:00 cutoff; the 264 outcome rows were kept apart.
-- **DST is visible in the row counts.** November 2026 has 721 hours (1 Nov has 25). The DA file yields 721 hours per zone; the RT hourly file yields 719. The repeated fall-back hour is handled differently across NYISO's files and must be reconciled from the 5-minute data before any DST-day P&L is trusted.
+- **DST is handled consistently across NYISO's files.** Every full year from 2021 to 2025 yields exactly 8,760 hours (8,784 in 2024) in both the day-ahead and the real-time hourly files, so the 23- and 25-hour days line up. An earlier two-hour gap in November turned out to be the last two hours of the day not yet posted at pull time, not a DST artifact.
 - **Feeds without history must be archived from day one.** NYISO's generation outage forecast is served only as the latest vintage. (PJM's wind and solar forecasts were the same, with a 30-day window.) The desk archives it on every run.
 - **Two bugs found by the first live backfill, both fixed:** a single-row fetch that left a DuckDB result open and blocked the next statement, and a "month already present" check that skipped a month after a two-day smoke pull. Months now count as complete only when stored rows reach the month's last day.
 
@@ -83,6 +83,28 @@ Reading: the vintage available before the 05:00 close under-forecast system load
 
 ## 5. Next steps
 
-1. Backfill January 2021 to date for every feed in Section 1, then run the leakage audit on every day.
-2. Reconcile the DST fall-back hour between the DA, RT-hourly and RT 5-minute files.
-3. Research note A on the day-ahead premium by zone, with the 16 to 20 November ramp as the opening case.
+1. Research note A on the day-ahead premium by zone, with the 16 to 20 November ramp as the opening case.
+
+## 6. Backfill results (added the same evening)
+
+The January 2021 to November 2026 backfill of every hourly NYISO feed took 38 minutes with no account and no failures. Coverage by year:
+
+| Table | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 (to 30 Nov) |
+|---|---|---|---|---|---|---|
+| DA zonal prices (hours × 11 zones) | 96,360 | 96,360 | 96,360 | 96,624 | 96,360 | 88,176 |
+| RT hourly zonal prices | 96,360 | 96,360 | 96,360 | 96,624 | 96,360 | 88,154 |
+| Load forecast vintages (publish days) | 361 | 364 | 362 | 364 | 363 | 300 |
+| BTM solar forecast rows | 104,544 | 104,256 | 104,256 | 104,832 | 104,544 | 86,688 |
+| Actual zonal load (hourly) | 103,104 | 105,120 | 105,120 | 105,408 | 105,120 | 96,156 |
+| DA limiting constraints | 46,574 | 44,906 | 32,622 | 31,638 | 42,873 | 29,644 |
+| DA ancillary prices | 385,440 | 385,440 | 385,440 | 386,496 | 385,440 | 351,648 |
+| Fuel mix (5-minute) | 749,392 | 756,308 | 750,645 | 751,107 | 751,331 | 685,286 |
+| Weather actuals | 438,000 | 438,000 | 438,000 | 439,200 | 438,000 | 393,350 |
+
+Every full year carries exactly 8,760 hours in both price files (8,784 in 2024), so day-ahead and real-time align hour for hour including the DST days.
+
+**The leakage audit passed on all 2,157 operating days** from 3 January 2021 to 29 November 2026. No day lacked outcomes; feature rows per day ranged from 782 to 2,028 with a median of 1,056.
+
+**One data limit surfaced.** Open-Meteo's archived forecasts ("previous runs") hold only temperature before 19 January 2024; dew point, wind speed, cloud cover and shortwave radiation vintages begin on that date. The archived-forecast weather features are therefore complete for roughly 23 months and temperature-only for the three years before. Models that lean on the non-temperature weather vintages must be trained on 2024 onward, or the earlier years must use temperature plus calendar features only. Weather actuals (ERA5) are complete for the whole period.
+
+Not pulled yet: the 5-minute real-time prices, interface flows and real-time constraints (`desk backfill --rt5`), which are only needed for the settlement check and the congestion module.
