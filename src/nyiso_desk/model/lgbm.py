@@ -100,6 +100,12 @@ def fit_predict(
     return preds, importance
 
 
+def shuffle_target(train: pd.DataFrame, target: str, seed: int) -> pd.DataFrame:
+    """A copy of the training frame with the target column randomly permuted across rows."""
+    rng = np.random.default_rng(seed)
+    return train.assign(**{target: rng.permutation(train[target].to_numpy())})
+
+
 def walk_forward(
     panel: pd.DataFrame,
     features: list[str],
@@ -114,8 +120,14 @@ def walk_forward(
     carry: tuple[str, ...] = ("rt", "da"),
     resume: bool = True,
     log=None,
+    shuffle_seed: int | None = None,
 ) -> pd.DataFrame:
-    """Monthly expanding-window walk-forward. Returns every month's predictions concatenated."""
+    """Monthly expanding-window walk-forward. Returns every month's predictions concatenated.
+
+    `shuffle_seed` permutes the training target before every fit (the test target is left
+    alone for scoring). That is the leakage test: a pipeline whose features carry the target
+    keeps its skill with a shuffled target; an honest one loses all of it.
+    """
     log = log or (lambda *_: None)
     out_dir.mkdir(parents=True, exist_ok=True)
     cols = [qcol(q) for q in quantiles] if quantiles else ["pred"]
@@ -133,6 +145,8 @@ def walk_forward(
         test = panel[(panel["day"] >= m) & (panel["day"] < m_end)]
         if train.empty or test.empty:
             continue
+        if shuffle_seed is not None:
+            train = shuffle_target(train, target, shuffle_seed)
         t0 = pd.Timestamp.now()
         preds, importance = fit_predict(train, test, features, target, params, rounds, quantiles)
         out = test[keep].copy()

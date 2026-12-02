@@ -1,0 +1,23 @@
+metric,value
+inside_band_pnl,11108324.928
+tail_pnl,-8068795.239
+net_pnl,3039529.6890000002
+kept_per_premium_dollar,0.2736262855742061
+mean_daily_budget,37758.344487486625
+mean_daily_mwh,1301.5072423398328
+loss_days,749
+days_loss_over_budget,29
+ratio_median_on_loss_days,0.1590321173211697
+ratio_p95_on_loss_days,0.826256873805597
+ratio_max,5.893617816857778
+ratio_max_day,2022-01-16 00:00:00
+daily_loss_p95,22582.693599999988
+daily_loss_p99,60596.41737999999
+daily_loss_max,237780.42500000002
+forecast_cvar_per_mwh_mean,39.07766746022287
+realised_cvar95_per_mwh,99.41456762664416
+realised_over_forecast_cvar,2.544025119407093
+VS_forecast_cvar_per_mwh_mean,48.39438662434822
+VS_realised_cvar95_per_mwh,129.4007513630168
+VL_forecast_cvar_per_mwh_mean,19.70478689163838
+VL_realised_cvar95_per_mwh,32.05916400991853

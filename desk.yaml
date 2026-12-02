@@ -42,6 +42,22 @@ weather:
   lead_days: [1, 2]
   latency_hours: 6
 
+# The live bid ladder, frozen 2026-12-01 (Week 8) by the highest Sharpe on January 2022 to
+# December 2023 among 24 candidates clearing at least 300 MWh a day; reported on 2024 to
+# November 2026 in notes/W8-risk-and-robustness.md. Virtual supply is offered at these RT
+# quantiles plus the charge and the margin, virtual load bid at these quantiles minus them; each
+# step is sized by budget / CVaR(95%) up to mw_cap and not placed under mw_floor. Week 7's
+# reference ladder differs only in budget 250 and mw_cap 5.
+ladder:
+  supply_levels: [0.60, 0.75, 0.90]
+  load_levels: [0.40, 0.25, 0.10]
+  charge: 0.50
+  margin: 0.0
+  budget: 100.0
+  mw_cap: 10.0
+  mw_floor: 1.0
+  mw_step: 0.1
+
 # Publish-time assumptions for feeds that carry no publish timestamp. Conservative on purpose.
 publish_lags:
   rt_5min_minutes: 5          # 5-minute RT prices, flows, constraints: interval end + minutes

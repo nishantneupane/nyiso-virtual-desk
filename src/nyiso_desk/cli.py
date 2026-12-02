@@ -641,6 +641,75 @@ def model_price(
     rprint(f"{len(pred):,} zone-hours of quantile forecasts in {out}")
 
 
+@model.command("leakage")
+def model_leakage(
+    panel_path: str = typer.Option(f"{MODEL_DIR}/panel.parquet", "--panel"),
+    load_dir: str = typer.Option(f"{MODEL_DIR}/load"),
+    price_dir: str = typer.Option(f"{MODEL_DIR}/price"),
+    out: str = typer.Option(f"{MODEL_DIR}/leakage"),
+    months: str = typer.Option("2022-07,2023-01,2024-01,2025-01,2026-01,2026-07"),
+    figures: str = typer.Option("notes/figures"),
+    seed: int = typer.Option(7),
+) -> None:
+    """Shuffle-the-target test: refit chosen months with the training target permuted.
+
+    A pipeline that leaks the target through its features keeps its skill; an honest one falls
+    to the level of a climatology. Writes W8-leakage.csv next to the figures.
+    """
+    from nyiso_desk.model import evaluate as E
+    from nyiso_desk.model.baselines import BASELINES, baseline_quantiles
+    from nyiso_desk.model.features import feature_columns
+    from nyiso_desk.model.lgbm import PRICE_PARAMS, PRICE_ROUNDS, read_predictions, walk_forward
+    from nyiso_desk.sim.risk import leakage_figure
+
+    panel = _with_own_load(_panel(Path(panel_path)), Path(load_dir))
+    features = feature_columns(panel)
+    for m in months.split(","):
+        first = f"{m.strip()}-01"
+        walk_forward(
+            panel,
+            features,
+            "rt",
+            Path(out),
+            PRICE_PARAMS,
+            PRICE_ROUNDS,
+            first_test=first,
+            last_test=first,
+            shuffle_seed=seed,
+            log=rprint,
+        )
+    shuffled = E.score_rows(read_predictions(Path(out)))
+    real = E.score_rows(read_predictions(Path(price_dir)))
+    keys = ["zone", "day", "hour"]
+    real = real.merge(shuffled[keys], on=keys)
+    baselines = {
+        name: E.score_rows(baseline_quantiles(panel, name)).merge(shuffled[keys], on=keys)
+        for name in BASELINES
+    }
+    cmp = E.compare(real, baselines | {"shuffled": shuffled}, ["month"])
+    cmp = cmp.rename(columns={"cov90_model": "cov90_real"})
+    cmp["cov90_shuffled"] = (
+        shuffled.assign(month=pd.to_datetime(shuffled["day"]).dt.to_period("M").dt.to_timestamp())
+        .groupby("month")["in90"]
+        .mean()
+        .reindex(pd.to_datetime(cmp["month"]))
+        .to_numpy()
+    )
+    fig_dir = Path(figures)
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    cmp.to_csv(fig_dir / "W8-leakage.csv", index=False)
+    rprint(f"wrote {leakage_figure(cmp, fig_dir)}")
+    cols = [c for c in cmp.columns if c.startswith("pinball_")] + ["cov90_real", "cov90_shuffled"]
+    rprint("pinball by month: the real model, the shuffled-target model and the baselines")
+    print(cmp[["month"] + cols].round(3).to_string(index=False))
+    worst = cmp["skill_vs_shuffled"].min()
+    rprint(
+        f"minimum skill of the real model over the shuffled one: {worst:.3f}; "
+        f"shuffled model against seasonal: {(1 - cmp['pinball_shuffled'] / cmp['pinball_seasonal']).mean():.3f} "
+        "(a leak would show here as positive skill)"
+    )
+
+
 @model.command("evaluate")
 def model_evaluate(
     panel_path: str = typer.Option(f"{MODEL_DIR}/panel.parquet", "--panel"),
@@ -850,19 +919,19 @@ def sim_bids(
     day: str = typer.Option(..., help="operating day, YYYY-MM-DD"),
     price_dir: str = typer.Option(f"{MODEL_DIR}/price"),
     out: str = typer.Option(f"{SIM_DIR}/bids", help="folder for <day>.csv"),
-    charge: float = typer.Option(0.5),
-    budget: float = typer.Option(250.0),
-    cap: float = typer.Option(5.0),
+    live: bool = typer.Option(True, help="the frozen ladder in desk.yaml; --no-live for Week 7's"),
 ) -> None:
     """Write the bid sheet for one day from its quantiles: zone, hour, side, level, price, mw."""
-    from nyiso_desk.sim.ladder import Ladder, bid_file, build_bids
+    from nyiso_desk.sim.ladder import Ladder, bid_file, build_bids, load_ladder
 
     pred = _predictions(price_dir)
     pred = pred[pred["day"] == pd.Timestamp(day)]
     if pred.empty:
         rprint(f"[red]no quantiles for {day}[/red]")
         raise typer.Exit(code=1)
-    sheet = bid_file(build_bids(pred, Ladder(charge=charge, budget=budget, mw_cap=cap)), day)
+    ladder = load_ladder() if live else Ladder()
+    rprint(f"ladder: {ladder.to_dict()}")
+    sheet = bid_file(build_bids(pred, ladder), day)
     out_dir = Path(out)
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{day}.csv"
@@ -873,6 +942,88 @@ def sim_bids(
         f"{mw.get('VS', 0):,.1f} MW virtual supply and {mw.get('VL', 0):,.1f} MW virtual load "
         "summed over hours"
     )
+
+
+@sim.command("risk")
+def sim_risk(
+    price_dir: str = typer.Option(f"{MODEL_DIR}/price"),
+    out: str = typer.Option(SIM_DIR),
+    figures: str = typer.Option("notes/figures", help="W8-*.csv tables and figures"),
+    charge: float = typer.Option(0.5),
+    min_mwh_per_day: float = typer.Option(300.0, help="volume floor for a grid candidate"),
+) -> None:
+    """Week 8: regimes, charge and clearing sensitivity, the tail bound, the configuration grid."""
+    from nyiso_desk.sim import backtest as B
+    from nyiso_desk.sim import risk as R
+    from nyiso_desk.sim.ladder import Ladder, build_bids
+
+    pred = _predictions(price_dir)
+    fig_dir = Path(figures)
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    base = Ladder(charge=charge)
+    settled = B.settle_bids(build_bids(pred, base), charge)
+    regimes = R.regime_table(settled)
+    regimes.to_csv(fig_dir / "W8-regimes.csv", index=False)
+    rprint("regimes, Week 7 ladder")
+    print(
+        regimes[
+            ["regime", "days", "total_mwh", "total_pnl", "pnl_per_mwh", "sharpe", "max_drawdown"]
+        ]
+        .round(2)
+        .to_string(index=False)
+    )
+    charges = R.charge_sensitivity(pred, base)
+    charges.to_csv(fig_dir / "W8-charges.csv", index=False)
+    rprint("charges")
+    print(
+        charges[["charge", "clear_rate", "total_mwh", "total_pnl", "pnl_per_mwh", "sharpe"]]
+        .round(3)
+        .to_string(index=False)
+    )
+    clearing = R.clearing_sensitivity(pred, base)
+    clearing.to_csv(fig_dir / "W8-clearing.csv", index=False)
+    rprint("clearing")
+    print(
+        clearing[
+            ["test", "value", "share_of_cleared_affected", "total_pnl", "pnl_per_mwh", "sharpe"]
+        ]
+        .round(3)
+        .to_string(index=False)
+    )
+    summary, tail_daily = R.tail_bound(settled)
+    summary.rename_axis("metric").to_csv(fig_dir / "W8-tail-bound.csv")
+    tail_daily.to_csv(Path(out) / "tail-daily.csv", index=False)
+    rprint("tail bound")
+    print(summary.to_string())
+    grid = R.configuration_grid(pred, charge=charge, min_mwh_per_day=min_mwh_per_day)
+    grid.drop(columns=["ladder"]).to_csv(fig_dir / "W8-grid.csv", index=False)
+    rprint("configuration grid, selected on 2022-2023, reported on 2024-Nov 2026")
+    show = grid[
+        [
+            "sides",
+            "levels",
+            "margin",
+            "sizing",
+            "eligible",
+            "selected",
+            "dev_mwh_per_day",
+            "dev_pnl_per_mwh",
+            "dev_sharpe",
+            "hold_mwh_per_day",
+            "hold_pnl_per_mwh",
+            "hold_sharpe",
+            "hold_max_drawdown",
+        ]
+    ]
+    print(show.round(2).to_string(index=False))
+    chosen = R.selected_ladder(grid)
+    rprint(f"[green]selected ladder[/green]: {chosen.to_dict()}")
+    rprint("desk.yaml block:")
+    print("ladder:")
+    for k, v in chosen.to_dict().items():
+        print(f"  {k}: {list(v) if isinstance(v, tuple) else v}")
+    for p in R.make_figures(regimes, charges, tail_daily, grid, fig_dir):
+        rprint(f"wrote {p}")
 
 
 @app.command()

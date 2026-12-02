@@ -25,7 +25,8 @@ the plan in `../NYISO-Virtual-Desk-Project-Plan.md`).
 - [x] Week 5: the virtual market from the outside, research note B (`notes/B-virtual-market-from-outside.md`)
 - [x] Week 6: forecast models, version 1: point-in-time feature panel, four baselines, own zonal load forecast, walk-forward LightGBM quantiles (`notes/W6-forecast-models-v1.md`)
 - [x] Week 7: bid logic and the simulator: quantile ladder, CVaR sizing, clearing and settlement, walk-forward paper P&L (`notes/W7-bid-logic-and-simulator.md`)
-- [ ] Week 8: risk and robustness
+- [x] Week 8: risk and robustness: regimes, charge and clearing sensitivity, the tail-risk bound, a shuffle-the-target leakage test, the live ladder frozen on 2022-2023 (`notes/W8-risk-and-robustness.md`)
+- [ ] Week 9: go live
 
 ## Setup
 
@@ -54,6 +55,7 @@ src/nyiso_desk/
   model/evaluate.py       pinball loss, coverage, reliability, skill tables and figures
   sim/ladder.py           quantiles to stepped virtual supply and load curves, CVaR sizing (Week 7)
   sim/backtest.py         clearing against DA, settlement on RT, charges, P&L scores and attribution
+  sim/risk.py             regimes, sensitivities, the CVaR tail bound, the configuration grid (Week 8)
   ingest/nyiso.py         NYISO public feeds via gridstatus, mapped to the schema
   ingest/weather.py       Open-Meteo ERA5 actuals and "previous runs" archived forecasts
   ingest/gas.py           EIA daily Henry Hub
@@ -127,6 +129,21 @@ at 5 MW; every number was fixed before the first run (`sim/ladder.py`). Over 202
 the ladder nets $1.30 per cleared MWh after a $0.50/MWh charge with a Sharpe of 1.1, but 97% of the
 P&L sits in the best 1% of days and the hours outside the forecast band give back more than the
 total. Details are in the note.
+
+## Week-8 risk
+
+```bash
+uv run desk sim risk                     # regimes, charge and clearing sensitivity, tail bound, 24-ladder grid; W8-* tables and figures
+uv run desk model leakage                # refits six months with the training target shuffled; skill must vanish
+```
+
+Winter earns $4.41 per MWh and summer $0.24; Elliott's four days cost $109k; a dollar of price
+impact would take three quarters of the P&L; the forecast's own CVaR bounded the daily loss on 98%
+of days and the worst day was six budgets. The live ladder in `desk.yaml` was chosen on 2022-2023
+from 24 candidates (CVaR-governed sizing: $100 budget, 10 MW cap) and on the held-out 2024 to
+November 2026 window earns $0.88 per MWh at a Sharpe of 1.5 with half the Week 7 drawdown.
+Refit on a shuffled target, the model collapses to a climatology and loses to the seasonal
+and DA baselines, so the feature pipeline does not leak the outcome (`W8-leakage.csv`).
 
 ## Week-2 backfill
 

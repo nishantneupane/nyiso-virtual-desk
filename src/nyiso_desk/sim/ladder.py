@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -116,6 +117,22 @@ def build_bids(pred: pd.DataFrame, ladder: Ladder = Ladder()) -> pd.DataFrame:
     bids = bids[bids["mw"] > 0]
     order = [c for c in ["day", "zone", "hour", "side", "level"] if c in bids.columns]
     return bids.sort_values(order, ignore_index=True)
+
+
+def load_ladder(config_path: Path | None = None) -> Ladder:
+    """The frozen live ladder from the `ladder:` block of desk.yaml (Week 8).
+
+    Keys absent from the block keep the Week 7 defaults; lists become tuples.
+    """
+    from nyiso_desk.config import DEFAULT_CONFIG, _read_yaml
+
+    cfg = _read_yaml(config_path or DEFAULT_CONFIG).get("ladder") or {}
+    fields = Ladder.__dataclass_fields__
+    unknown = sorted(set(cfg) - set(fields))
+    if unknown:
+        raise KeyError(f"unknown ladder keys in desk.yaml: {unknown}")
+    kw = {k: tuple(v) if isinstance(v, list) else v for k, v in cfg.items()}
+    return Ladder(**kw)
 
 
 def bid_file(bids: pd.DataFrame, day) -> pd.DataFrame:
