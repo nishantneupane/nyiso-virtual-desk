@@ -94,6 +94,25 @@ def local_keys(df: pd.DataFrame, col: str = "interval_start") -> pd.DataFrame:
     return out
 
 
+def _empty(cols: list[str]) -> pd.DataFrame:
+    """A typed empty frame with the columns a store pull would have produced.
+
+    The live desk builds the panel from a rolling-window store in which a feed can be missing
+    for a day; an empty pull must then yield missing features, not a crash.
+    """
+    out = pd.DataFrame({c: pd.Series(dtype="float64") for c in cols})
+    for c in ("zone", "station"):
+        if c in cols:
+            out[c] = out[c].astype(object)
+    if "day" in cols:
+        out["day"] = pd.Series(dtype="datetime64[ns]")
+    if "hour" in cols:
+        out["hour"] = pd.Series(dtype="int16")
+    if "interval_start" in cols:
+        out["interval_start"] = pd.Series(dtype=f"datetime64[ns, {TZ}]")
+    return out
+
+
 def _collapse(df: pd.DataFrame, keys: list[str], keep_ts: bool = False) -> pd.DataFrame:
     """One row per key: numeric columns averaged (the autumn 01:00 twins); timestamps dropped
     unless keep_ts, in which case the earliest is kept."""
@@ -127,6 +146,11 @@ def _prices(store: Store, lo, hi) -> pd.DataFrame:
         """,
         [lo, hi],
     )
+    if df.empty:
+        return _empty(
+            ["zone", "day", "hour", "interval_start"]
+            + ["da", "da_energy", "da_cong", "da_loss", "rt", "rt_cong"]
+        )
     return _collapse(local_keys(df), ["zone", "day", "hour"], keep_ts=True)
 
 
@@ -136,6 +160,8 @@ def _load_actual(store: Store, lo, hi) -> pd.DataFrame:
         "WHERE interval_start >= ? AND interval_start < ?",
         [lo, hi],
     )
+    if df.empty:
+        return _empty(["zone", "day", "hour", "load_act"])
     return _collapse(local_keys(df), ["zone", "day", "hour"])
 
 
@@ -151,6 +177,8 @@ def _load_forecast(store: Store, lo, hi, shift_days: int) -> pd.DataFrame:
         """,
         [lo, hi],
     )
+    if df.empty:
+        return _empty(["zone", "day", "hour", "lf"])
     return _collapse(local_keys(df), ["zone", "day", "hour"])
 
 
@@ -167,6 +195,8 @@ def _btm_forecast(store: Store, lo, hi) -> pd.DataFrame:
         """,
         [lo, hi],
     )
+    if df.empty:
+        return _empty(["zone", "day", "hour", "btm"])
     return _collapse(local_keys(df), ["zone", "day", "hour"])
 
 
@@ -183,12 +213,19 @@ def _weather(store: Store, lo, hi) -> pd.DataFrame:
         """,
         [lo, hi],
     )
+    wx_cols = list(WX_VARS.values())
+    if df.empty:
+        return _empty(["station", "day", "hour"] + wx_cols + ["temp_dmax", "temp_dmin"])
     df = local_keys(df)
     df["variable"] = df["variable"].map(WX_VARS)
     df = df.dropna(subset=["variable"])
-    wide = df.pivot_table(
-        index=["station", "day", "hour"], columns="variable", values="value", aggfunc="mean"
-    ).reset_index()
+    wide = (
+        df.pivot_table(
+            index=["station", "day", "hour"], columns="variable", values="value", aggfunc="mean"
+        )
+        .reindex(columns=wx_cols)
+        .reset_index()
+    )
     daily = (
         wide.groupby(["station", "day"])["temp"].agg(temp_dmax="max", temp_dmin="min").reset_index()
     )
@@ -206,12 +243,19 @@ def _constraints(store: Store, lo, hi) -> tuple[pd.DataFrame, pd.DataFrame]:
         """,
         [lo, hi],
     )
+    shadow_cols = [f"shadow_{g}" for g in GROUP_SHORT.values()]
+    if df.empty:
+        return (
+            _empty(["day", "hour"] + shadow_cols + ["n_binding"]),
+            _empty(["day", "ce_hours", "shadow_day_total"]),
+        )
     df = local_keys(df)
     df["grp"] = df["monitored_facility"].map(classify_facility).map(GROUP_SHORT)
     hourly = df.pivot_table(
         index=["day", "hour"], columns="grp", values="sp", aggfunc="sum", fill_value=0.0
     )
     hourly.columns = [f"shadow_{c}" for c in hourly.columns]
+    hourly = hourly.reindex(columns=shadow_cols, fill_value=0.0)
     hourly["n_binding"] = df.groupby(["day", "hour"])["monitored_facility"].nunique()
     daily = pd.DataFrame(
         {
@@ -233,6 +277,8 @@ def _virtuals(store: Store, lo, hi) -> pd.DataFrame:
         """,
         [lo, hi],
     )
+    if df.empty:
+        return _empty(["zone", "day", "hour", "vl", "vs", "bid_load", "vnet", "vnet_share"])
     df = _collapse(local_keys(df), ["zone", "day", "hour"])
     df["vnet"] = df["vs"] - df["vl"]
     df["vnet_share"] = df["vnet"] / df["bid_load"].where(df["bid_load"] > 0)
@@ -250,12 +296,19 @@ def _fuel(store: Store, lo, hi) -> tuple[pd.DataFrame, pd.DataFrame]:
         """,
         [lo, hi],
     )
+    fuel_cols = list(FUELS.values())
+    if df.empty:
+        return (
+            _empty(["day"] + [f"{f}_morn" for f in fuel_cols]),
+            _empty(["day", "hour", "wind_mw"]),
+        )
     df = local_keys(df)
     df["fuel"] = df["fuel"].map(FUELS)
     df = df.dropna(subset=["fuel"])
     morning = (
         df[df["before_close"]]
         .pivot_table(index="day", columns="fuel", values="mw", aggfunc="mean")
+        .reindex(columns=fuel_cols)
         .add_suffix("_morn")
         .reset_index()
     )

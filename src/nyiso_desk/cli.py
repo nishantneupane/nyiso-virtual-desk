@@ -1049,3 +1049,95 @@ def smoke() -> None:
 
 if __name__ == "__main__":
     app()
+
+
+live = typer.Typer(
+    help="Week 9: the live desk. Monthly refit, the 03:30 bids job, the 11:30 results job, the dashboard.",
+    no_args_is_help=True,
+)
+app.add_typer(live, name="live")
+
+
+def _live_root(dry_run: bool) -> Path:
+    from nyiso_desk.config import PROJECT_ROOT
+
+    return PROJECT_ROOT / "data" / "live" / "dry-run" if dry_run else PROJECT_ROOT
+
+
+@live.command("train")
+def live_train(
+    month: str = typer.Option(..., help="YYYY-MM: fit on every panel row before the first of it"),
+    panel_path: str = typer.Option(f"{MODEL_DIR}/panel.parquet", "--panel"),
+    load_dir: str = typer.Option(f"{MODEL_DIR}/load"),
+    out: str = typer.Option("models"),
+) -> None:
+    """Monthly refit of the live model on the full local panel; writes models/YYYY-MM to commit."""
+    from nyiso_desk.live.models import train_month
+
+    panel = _with_own_load(_panel(Path(panel_path)), Path(load_dir))
+    folder = train_month(panel, month, Path(out), log=rprint)
+    files = sorted(folder.iterdir())
+    size = sum(p.stat().st_size for p in files)
+    rprint(f"wrote {folder}: {len(files)} files, {size / 1e6:.1f} MB")
+
+
+@live.command("bids")
+def live_bids(
+    day: str = typer.Option(None, help="operating day YYYY-MM-DD; default tomorrow, Eastern"),
+    force: bool = typer.Option(False, help="ignore the clock and overwrite an existing sheet"),
+    dry_run: bool = typer.Option(False, help="write under data/live/dry-run, not bids/ and live/"),
+) -> None:
+    """The 03:30 ET job: feeds, panel, model, ladder, bids/YYYY-MM-DD.csv."""
+    from nyiso_desk.live.desk import run_bids
+
+    r = run_bids(day=day, root=_live_root(dry_run), force=force, log=rprint)
+    r.github_output()
+    rprint(f"[bold]{r.status}[/bold] {r.day}: {r.detail}")
+
+
+@live.command("results")
+def live_results(
+    day: str = typer.Option(
+        None, help="operating day whose DA results post today; default tomorrow"
+    ),
+    force: bool = typer.Option(False, help="ignore the clock"),
+    dry_run: bool = typer.Option(False, help="work under data/live/dry-run"),
+) -> None:
+    """The 11:30 ET job: DA results for the day, settlement of earlier days, the dashboard."""
+    from nyiso_desk.live.desk import run_results
+
+    r = run_results(day=day, root=_live_root(dry_run), force=force, log=rprint)
+    r.github_output()
+    rprint(f"[bold]{r.status}[/bold] {r.day}: {r.detail}")
+
+
+@live.command("dashboard")
+def live_dashboard(dry_run: bool = False) -> None:
+    """Rebuild live/README.md, live/track-record.csv and the figures from the committed files."""
+    from nyiso_desk.live.dashboard import build_dashboard
+    from nyiso_desk.live.desk import Paths, load_live_config
+
+    rprint(f"wrote {build_dashboard(Paths(_live_root(dry_run)), load_live_config())}")
+
+
+@live.command("status")
+def live_status(dry_run: bool = False) -> None:
+    """The track record and the clean-day streak, from the committed files."""
+    from nyiso_desk.live.dashboard import clean_streak, load_runs, track_record
+    from nyiso_desk.live.desk import Paths
+
+    paths = Paths(_live_root(dry_run))
+    t = track_record(paths)
+    if t.empty:
+        rprint("no operating days yet")
+    else:
+        cols = ["day", "status", "before_close", "n_bids", "n_cleared", "mwh", "pnl", "coverage90"]
+        print(t[cols].tail(14).to_string(index=False))
+        rprint(f"consecutive clean days: {clean_streak(t)} of 5")
+    runs = load_runs(paths)
+    if not runs.empty:
+        print(
+            runs.tail(8)[["job", "operating_day", "started_et", "status", "detail"]].to_string(
+                index=False
+            )
+        )

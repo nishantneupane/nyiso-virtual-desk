@@ -1,0 +1,85 @@
+# The results job of the live desk (Week 9). NYISO posts day-ahead results by about 11:00 ET on
+# the day before the operating day; the job records which steps cleared, settles every earlier
+# day whose real-time prices are complete, and rebuilds the dashboard. Three UTC slots cover
+# standard time, daylight time and a retry; `desk live results` exits cleanly outside 11:00 to
+# 14:00 ET and does nothing twice.
+name: live-results
+on:
+  schedule:
+    - cron: "30 15,16,17 * * *"
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "Operating day whose DA results post today (YYYY-MM-DD). Default: tomorrow, Eastern."
+        required: false
+        default: ""
+      force:
+        description: "Run outside the results window"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Run everything, commit nothing"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: live-desk
+  cancel-in-progress: false
+jobs:
+  results:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --extra model
+      - name: Results
+        id: run
+        env:
+          DAY: ${{ inputs.day }}
+          FORCE: ${{ inputs.force }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=""
+          if [ -n "$DAY" ]; then args="$args --day $DAY"; fi
+          if [ "$FORCE" = "true" ]; then args="$args --force"; fi
+          if [ "$DRY_RUN" = "true" ]; then args="$args --dry-run"; fi
+          uv run desk live results $args
+      - name: Commit the results
+        if: inputs.dry_run != true && steps.run.outputs.status != 'skip'
+        env:
+          DAY: ${{ steps.run.outputs.day }}
+          STATUS: ${{ steps.run.outputs.status }}
+        run: |
+          git config user.name "desk-bot"
+          git config user.email "desk-bot@users.noreply.github.com"
+          git add live
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "results $DAY: $STATUS"
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: Alert
+        if: always() && inputs.dry_run != true && (failure() || steps.run.outputs.alert != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT: ${{ steps.run.outputs.alert }}
+          DAY: ${{ steps.run.outputs.day }}
+          STATUS: ${{ steps.run.outputs.status }}
+          DETAIL: ${{ steps.run.outputs.detail }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="${ALERT:-Live desk: results job failed}"
+          body="Job: results. Operating day: ${DAY:-unknown}. Status: ${STATUS:-failed}. ${DETAIL}. Run: ${RUN_URL}"
+          n=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq 'length')
+          if [ "$n" -gt 0 ]; then
+            num=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+            gh issue comment "$num" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

@@ -1,4 +1,4 @@
-.PHONY: sync test lint smoke coverage backfill
+.PHONY: sync test lint smoke coverage backfill train-month live-dry-run
 
 sync:
 	uv sync --all-extras --group dev
@@ -18,3 +18,10 @@ coverage:
 # Week-2 backfill. Add --rt5 once the hourly tables are complete; 5-minute data is large.
 backfill:
 	uv run desk backfill --start 2021-01-01
+
+# Week-9 live desk: the monthly refit (then commit models/), and a local dry run of the bids job.
+train-month:
+	uv run desk live train --month $(shell date +%Y-%m)
+
+live-dry-run:
+	uv run desk live bids --dry-run --force

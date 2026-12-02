@@ -65,3 +65,19 @@ publish_lags:
   load_actual_minutes: 10     # actual zonal load, fuel mix: interval end + minutes
   weather_actual_days: 5      # ERA5-based actuals: interval end + days
   gas_daily_days: 7           # EIA daily Henry Hub is refreshed weekly
+
+# The live desk (Week 9). Times are Eastern wall clock. The jobs check the clock and exit cleanly
+# outside their windows, so the GitHub Actions crons fire at several UTC times to cover standard
+# and daylight time and one retry; the first slot inside the window does the work.
+live:
+  window_days: 45                       # days of each feed the daily job keeps; the panel needs 35
+  bids_window: ["03:15", "04:50"]       # the bids job may start on D-1 (the plan's 03:30 ET); close is 05:00
+  results_window: ["11:00", "14:00"]    # DA results post by about 11:00 on D-1
+  # NYISO bills virtual transactions through Rate Schedule 1 per cleared MWh (OATT 6.1.2.4.1):
+  # $0.1066 in 2023, $0.1333 in 2024 (NYISO's Schedule 1 postings for non-physical transactions);
+  # the rate may move at most 25% a year, so 2026 lies between $0.075 and $0.21. The 2024 posting
+  # is the latest confirmed figure. The ladder above keeps its $0.50 assumption for bidding.
+  settlement_charge: 0.1333
+  required_features: [lf, da_lag1, rt_lag2, temp]   # stand down if any is missing for the whole day
+  models_dir: models                    # models/YYYY-MM from `desk live train`
+  store_path: data/live/live.duckdb     # the rolling feed window; cached between Actions runs

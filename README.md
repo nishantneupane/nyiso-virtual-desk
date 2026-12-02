@@ -26,7 +26,8 @@ the plan in `../NYISO-Virtual-Desk-Project-Plan.md`).
 - [x] Week 6: forecast models, version 1: point-in-time feature panel, four baselines, own zonal load forecast, walk-forward LightGBM quantiles (`notes/W6-forecast-models-v1.md`)
 - [x] Week 7: bid logic and the simulator: quantile ladder, CVaR sizing, clearing and settlement, walk-forward paper P&L (`notes/W7-bid-logic-and-simulator.md`)
 - [x] Week 8: risk and robustness: regimes, charge and clearing sensitivity, the tail-risk bound, a shuffle-the-target leakage test, the live ladder frozen on 2022-2023 (`notes/W8-risk-and-robustness.md`)
-- [ ] Week 9: go live
+- [x] Week 9: the live desk: GitHub Actions bid at 03:30 ET from the frozen ladder and the month's committed model, record the day-ahead results at 11:30, settle the day before on the hourly RT; dashboard, run log and alerts (`live/README.md`, `notes/W9-live-desk.md`); the plan's five clean consecutive days are counted on the dashboard
+- [ ] Week 10: live, and research note C (CHPE's first year)
 
 ## Setup
 
@@ -56,14 +57,20 @@ src/nyiso_desk/
   sim/ladder.py           quantiles to stepped virtual supply and load curves, CVaR sizing (Week 7)
   sim/backtest.py         clearing against DA, settlement on RT, charges, P&L scores and attribution
   sim/risk.py             regimes, sensitivities, the CVaR tail bound, the configuration grid (Week 8)
+  live/models.py          the month's boosters: monthly local refit, gzipped text, manifest, daily load (Week 9)
+  live/feeds.py           a rolling 45-day store of the feeds the panel reads, pulled fresh on the runner
+  live/desk.py            the bids job, the results job, settlement, run records
+  live/dashboard.py       the track record, figures and live/README.md from the committed files
   ingest/nyiso.py         NYISO public feeds via gridstatus, mapped to the schema
   ingest/weather.py       Open-Meteo ERA5 actuals and "previous runs" archived forecasts
   ingest/gas.py           EIA daily Henry Hub
   cli.py                  the `desk` command
-tests/                    clock, store, settlement, transforms, and point-in-time traps
-bids/                     daily bid files (Week 9+), committed before 05:00 ET
-notes/                    research notes A, B, C
-.github/workflows/        the live pipeline, manual-trigger only until Week 9
+tests/                    clock, store, settlement, transforms, point-in-time traps, simulator, risk, live desk
+bids/                     one sheet per operating day, committed by the bids job before 05:00 ET
+live/                     the live desk's records: forecasts, results, settled P&L, feeds, runs, the dashboard
+models/                   the live model by month (gzipped LightGBM text and a manifest), from `desk live train`
+notes/                    research notes A, B and the weekly notes
+.github/workflows/        live-bids (03:30 ET), live-results (11:30 ET), tests
 ```
 
 ## The point-in-time rule
@@ -144,6 +151,29 @@ from 24 candidates (CVaR-governed sizing: $100 budget, 10 MW cap) and on the hel
 November 2026 window earns $0.88 per MWh at a Sharpe of 1.5 with half the Week 7 drawdown.
 Refit on a shuffled target, the model collapses to a climatology and loses to the seasonal
 and DA baselines, so the feature pipeline does not leak the outcome (`W8-leakage.csv`).
+
+## Week-9 live desk
+
+```bash
+uv run desk live train --month 2026-12     # monthly, locally: fit the month's model on the full panel, then commit models/2026-12
+uv run desk live bids --dry-run --force    # what the 03:30 job does, written under data/live/dry-run
+uv run desk live results --dry-run --force # what the 11:30 job does
+uv run desk live status                    # the track record and the clean-day streak from the committed files
+uv run desk live dashboard                 # rebuild live/README.md and its figures
+```
+
+Three GitHub Actions workflows run the desk without a hand on it. `live-bids` fires at 03:30 ET on
+the day before the operating day: it pulls a 45-day window of the nine feeds the panel reads into
+a small store on the runner, builds the day's panel under the same 05:00 cutoff rules as the
+backtest, predicts with the month's committed model, prices the frozen ladder and commits
+`bids/YYYY-MM-DD.csv` before the close. `live-results` fires at 11:30 ET: it records which steps
+cleared against the posted day-ahead price and how far in the money, settles the day before on
+the hourly integrated real-time price, and rebuilds the dashboard. Every run is a row in
+`live/runs.csv`; a late sheet, a stand-down, a failed job or an overdue refit opens a GitHub
+issue. The charge is settled at NYISO's Rate Schedule 1 rate on virtual transactions, $0.1333
+per cleared MWh in the 2024 posting, with the ladder's $0.50 assumption shown beside it.
+The model is refit on the first of each month on this machine (the full panel is 570,000 rows
+from a 2.4 GB store) and committed; the daily job never trains. Details are in the note.
 
 ## Week-2 backfill
 
