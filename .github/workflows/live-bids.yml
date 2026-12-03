@@ -2,6 +2,7 @@
 # finish before NYISO's 05:00 ET close. GitHub crons are UTC and drift by minutes, so three slots
 # cover standard time, daylight time and one retry; `desk live bids` checks the Eastern clock and
 # exits cleanly outside 03:15 to 04:50 ET or when the day's sheet already exists.
+# No scheduled run fired on 2026-12-03, the first day; this file was touched so GitHub re-reads the cron.
 name: live-bids
 on:
   schedule:
