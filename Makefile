@@ -1,4 +1,4 @@
-.PHONY: sync test lint smoke coverage backfill train-month live-dry-run
+.PHONY: sync test lint smoke coverage backfill train-month live-dry-run research-chpe weekly
 
 sync:
 	uv sync --all-extras --group dev
@@ -25,3 +25,9 @@ train-month:
 
 live-dry-run:
 	uv run desk live bids --dry-run --force
+
+research-chpe:
+	uv run desk research chpe
+
+weekly:
+	uv run desk live weekly

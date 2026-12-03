@@ -1,6 +1,7 @@
 # The results job of the live desk (Week 9). NYISO posts day-ahead results by about 11:00 ET on
 # the day before the operating day; the job records which steps cleared, settles every earlier
-# day whose real-time prices are complete, and rebuilds the dashboard. Three UTC slots cover
+# day whose real-time prices are complete, rebuilds the dashboard and refreshes the weekly desk
+# notes (notes/weekly, one per Monday-to-Sunday week). Three UTC slots cover
 # standard time, daylight time and a retry; `desk live results` exits cleanly outside 11:00 to
 # 14:00 ET and does nothing twice.
 name: live-results
@@ -51,6 +52,14 @@ jobs:
           if [ "$FORCE" = "true" ]; then args="$args --force"; fi
           if [ "$DRY_RUN" = "true" ]; then args="$args --dry-run"; fi
           uv run desk live results $args
+      - name: Weekly notes
+        if: steps.run.outputs.status != 'skip'
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=""
+          if [ "$DRY_RUN" = "true" ]; then args="--dry-run"; fi
+          uv run desk live weekly $args
       - name: Commit the results
         if: inputs.dry_run != true && steps.run.outputs.status != 'skip'
         env:
@@ -59,7 +68,7 @@ jobs:
         run: |
           git config user.name "desk-bot"
           git config user.email "desk-bot@users.noreply.github.com"
-          git add live
+          git add live notes/weekly
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
           git commit -m "results $DAY: $STATUS"
           git pull --rebase origin main

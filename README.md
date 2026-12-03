@@ -27,7 +27,8 @@ the plan in `../NYISO-Virtual-Desk-Project-Plan.md`).
 - [x] Week 7: bid logic and the simulator: quantile ladder, CVaR sizing, clearing and settlement, walk-forward paper P&L (`notes/W7-bid-logic-and-simulator.md`)
 - [x] Week 8: risk and robustness: regimes, charge and clearing sensitivity, the tail-risk bound, a shuffle-the-target leakage test, the live ladder frozen on 2022-2023 (`notes/W8-risk-and-robustness.md`)
 - [x] Week 9: the live desk: GitHub Actions bid at 03:30 ET from the frozen ladder and the month's committed model, record the day-ahead results at 11:30, settle the day before on the hourly RT; dashboard, run log and alerts (`live/README.md`, `notes/W9-live-desk.md`); the plan's five clean consecutive days are counted on the dashboard
-- [ ] Week 10: live, and research note C (CHPE's first year)
+- [x] Week 10: research note C, CHPE's first year: what 1,250 MW into Zone J did and did not do (`notes/C-chpe-first-year.md`); weekly desk notes written from the live files by the results job (`notes/weekly/`)
+- [ ] Live: the first two weekly desk notes land on 2026-12-14 and 2026-12-21; the plan's five clean consecutive days are counted on the dashboard
 
 ## Setup
 
@@ -61,6 +62,8 @@ src/nyiso_desk/
   live/feeds.py           a rolling 45-day store of the feeds the panel reads, pulled fresh on the runner
   live/desk.py            the bids job, the results job, settlement, run records
   live/dashboard.py       the track record, figures and live/README.md from the committed files
+  live/weekly.py          the weekly desk note, one per Monday-to-Sunday week, from the same files (Week 10)
+  research/chpe.py        note C: the line's schedule and outages, Zone J before and after, interfaces, constraints
   ingest/nyiso.py         NYISO public feeds via gridstatus, mapped to the schema
   ingest/weather.py       Open-Meteo ERA5 actuals and "previous runs" archived forecasts
   ingest/gas.py           EIA daily Henry Hub
@@ -69,7 +72,7 @@ tests/                    clock, store, settlement, transforms, point-in-time tr
 bids/                     one sheet per operating day, committed by the bids job before 05:00 ET
 live/                     the live desk's records: forecasts, results, settled P&L, feeds, runs, the dashboard
 models/                   the live model by month (gzipped LightGBM text and a manifest), from `desk live train`
-notes/                    research notes A, B and the weekly notes
+notes/                    research notes A, B, C, the weekly write-ups W4 to W9, and notes/weekly/ (the desk's weeks)
 .github/workflows/        live-bids (03:30 ET), live-results (11:30 ET), tests
 ```
 
@@ -103,6 +106,7 @@ uv run desk research dart      # note A tables (CSV) and figures into notes/figu
 uv run desk research congestion --days 2026-07-01,2026-01-20   # Week 4 tables, figures and narrated days
 uv run desk research day --day 2026-07-01                      # one operating day: prices, what bound, flows vs limits, load miss
 uv run desk research virtuals                                  # note B: scheduled virtuals by zone/hour, gross P&L, convergence, monitor check
+uv run desk research chpe                                      # note C: CHPE's schedule and outages, Zone J before and after, C-*.csv and C1-C5 figures
 ```
 
 ## Week-6 models
@@ -160,6 +164,7 @@ uv run desk live bids --dry-run --force    # what the 03:30 job does, written un
 uv run desk live results --dry-run --force # what the 11:30 job does
 uv run desk live status                    # the track record and the clean-day streak from the committed files
 uv run desk live dashboard                 # rebuild live/README.md and its figures
+uv run desk live weekly                    # write notes/weekly/YYYY-MM-DD.md for every complete week (the results job does this on Mondays)
 ```
 
 Three GitHub Actions workflows run the desk without a hand on it. `live-bids` fires at 03:30 ET on
@@ -168,7 +173,9 @@ a small store on the runner, builds the day's panel under the same 05:00 cutoff 
 backtest, predicts with the month's committed model, prices the frozen ladder and commits
 `bids/YYYY-MM-DD.csv` before the close. `live-results` fires at 11:30 ET: it records which steps
 cleared against the posted day-ahead price and how far in the money, settles the day before on
-the hourly integrated real-time price, and rebuilds the dashboard. Every run is a row in
+the hourly integrated real-time price, rebuilds the dashboard, and refreshes the weekly desk
+notes in `notes/weekly/` (Week 10: one per Monday-to-Sunday week, a deterministic function of
+the committed files, so a late settlement updates the week it belongs to). Every run is a row in
 `live/runs.csv`; a late sheet, a stand-down, a failed job or an overdue refit opens a GitHub
 issue. The charge is settled at NYISO's Rate Schedule 1 rate on virtual transactions, $0.1333
 per cleared MWh in the 2024 posting, with the ladder's $0.50 assumption shown beside it.

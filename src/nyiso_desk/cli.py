@@ -439,6 +439,40 @@ def research_congestion(
         rprint(f"wrote {p}")
 
 
+@research.command("chpe")
+def research_chpe(
+    start: str = typer.Option("2025-05-01", help="twelve months before the line's first full hour"),
+    end: str = typer.Option("2026-12-01"),
+    out: str = typer.Option("notes/figures"),
+) -> None:
+    """Note C: CHPE's first year. The line, Zone J before and after, interfaces, constraints."""
+    from nyiso_desk.research import chpe as X
+
+    store, _ = _store()
+    res = X.run(store, start, end, Path(out))
+    cm = res["chpe_monthly"]
+    if not cm.empty:
+        since = cm[cm["month"] >= res["windows"].start.tz_localize(None)]
+        rprint(
+            f"CHPE: {since['gwh'].sum():,.0f} GWh over {since['hours'].sum():,} hours since "
+            f"{res['windows'].start:%Y-%m-%d}, capacity factor "
+            f"{since['gwh'].sum() * 1000 / (since['hours'].sum() * X.CAPACITY_MW):.1%}"
+        )
+    for _, o in res["outages"].iterrows():
+        rprint(
+            f"  limit zero {o['start']:%Y-%m-%d %H:%M} to {o['end']:%Y-%m-%d %H:%M}, {o['days']:.1f} days"
+        )
+    pt = res["periods"].set_index("period")
+    for name in pt.index:
+        r = pt.loc[name]
+        rprint(
+            f"  {name}: {int(r['hours']):,} h, cong RT ${r['cong_rt']:.2f}, DA ${r['cong_da']:.2f}; "
+            f"J-G RT ${r['jg_rt']:.2f}; J-A RT ${r['ja_rt']:.2f}; DART ${r['dart']:.2f}"
+        )
+    for p in res["figures"]:
+        rprint(f"wrote {p}")
+
+
 @research.command("virtuals")
 def research_virtuals(
     start: str = typer.Option("2021-01-01"),
@@ -1118,6 +1152,30 @@ def live_dashboard(dry_run: bool = False) -> None:
     from nyiso_desk.live.desk import Paths, load_live_config
 
     rprint(f"wrote {build_dashboard(Paths(_live_root(dry_run)), load_live_config())}")
+
+
+@live.command("weekly")
+def live_weekly(
+    week_ending: str = typer.Option(
+        "", help="Sunday of the week to write (YYYY-MM-DD); default: every complete week"
+    ),
+    dry_run: bool = typer.Option(False, help="read and write under data/live/dry-run"),
+) -> None:
+    """Write the weekly desk notes (notes/weekly/YYYY-MM-DD.md) from the live files."""
+    from nyiso_desk.live import weekly as W
+    from nyiso_desk.live.desk import Paths
+
+    root = _live_root(dry_run)
+    paths = Paths(root)
+    out_dir = root / W.WEEKLY_DIR
+    if week_ending:
+        paths_written = [W.write_weekly(paths, clock.parse_day(week_ending), out_dir=out_dir)]
+    else:
+        paths_written = W.write_all(paths, out_dir=out_dir)
+    if not paths_written:
+        rprint("no complete week yet")
+    for q in paths_written:
+        rprint(f"wrote {q}")
 
 
 @live.command("status")
