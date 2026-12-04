@@ -1,4 +1,4 @@
-.PHONY: sync test lint smoke coverage backfill train-month live-dry-run research-chpe weekly
+.PHONY: sync test lint typecheck reproduce smoke coverage backfill train-month live-dry-run research-chpe weekly
 
 sync:
 	uv sync --all-extras --group dev
@@ -8,6 +8,15 @@ test:
 
 lint:
 	uv run ruff check src tests && uv run ruff format --check src tests
+
+typecheck:
+	uv run mypy src --ignore-missing-imports
+
+# Week 11: a fresh clone to a backtest on the last three months in under half an hour.
+# Pulls twelve months of hourly feeds, builds the panel, fits the models month by month,
+# prices the frozen ladder and prints the result beside the full run's figures.
+reproduce:
+	uv run desk reproduce
 
 smoke:
 	uv run desk smoke

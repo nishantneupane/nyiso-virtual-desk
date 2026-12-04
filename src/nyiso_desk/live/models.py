@@ -19,6 +19,7 @@ import gzip
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -147,7 +148,7 @@ class LiveModel:
     folder: Path
     manifest: dict
     price: dict
-    load: object | None
+    load: Any | None
 
     @property
     def month(self) -> pd.Timestamp:

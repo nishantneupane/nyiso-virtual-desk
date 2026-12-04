@@ -1,90 +1,239 @@
 # NYISO Virtual Desk
 
-A paper-traded day-ahead virtual trading desk on NYISO: virtual supply and virtual load bids at
-the eleven New York load zones, decided before the 05:00 ET bid deadline from a point-in-time
-information set, settled against real-time zonal prices net of charges, and (from Week 9) run
-live every day with bids committed to this repository before the market closes.
+A paper-traded day-ahead virtual trading desk on NYISO, run live from this repository. Every
+operating day a GitHub Actions job builds the pre-close information set at 03:30 ET, prices a
+frozen ladder of virtual supply and virtual load bids at the eleven New York zones from a
+quantile forecast of the real-time price, and commits the sheet before the 05:00 close. A second
+job records what cleared and settles it on the hourly real-time price net of NYISO's charge. The
+dashboard, the research and the backtest are all built from public data with no account or key,
+and a stranger can take a fresh clone to a backtest on the last three months in one command.
 
-Every data source is public. No account, no key, no approval: NYISO publishes its full market
-history on an open server, Open-Meteo serves archived weather forecasts without a key, and the
-one optional key (EIA, for Henry Hub) is issued instantly.
+**Live record:** [`live/README.md`](live/README.md), rebuilt by the results job. Switched on
+2 December 2026. **Research:** three notes, A on the day-ahead premium, B on the virtual market
+seen from outside, C on what CHPE did to Zone J, under [`notes/`](notes/). **Reproduce:**
+`make reproduce`, section 8.
 
-This README will become the trading memo. For now it documents the data layer (Weeks 1 and 2 of
-the plan in `../NYISO-Virtual-Desk-Project-Plan.md`).
+---
 
-## Status
+## 1. Thesis
 
-- [x] Project skeleton, DuckDB schema, idempotent upserts
-- [x] Market clock from config (Eastern time, 05:00 close, 23/25-hour DST days), with tests
-- [x] Point-in-time information set with a leakage audit, tested against deliberate traps
-- [x] Ingestion: NYISO (prices, load forecast vintages, BTM solar, actual load, constraints, flows, ancillary prices, outages, fuel mix), Open-Meteo, EIA
-- [x] Settlement mechanics for virtual supply / virtual load with charges
-- [x] Backfill 2021 to date, leakage audit passing on all 2,157 days
-- [x] Week 3: research note A, the day-ahead premium by zone (`notes/A-day-ahead-premium-2021-2026.md`)
-- [x] Week 4: fundamentals and congestion, with 5-minute flows and RT constraints backfilled (`notes/W4-fundamentals-and-congestion.md`)
-- [x] Week 5: the virtual market from the outside, research note B (`notes/B-virtual-market-from-outside.md`)
-- [x] Week 6: forecast models, version 1: point-in-time feature panel, four baselines, own zonal load forecast, walk-forward LightGBM quantiles (`notes/W6-forecast-models-v1.md`)
-- [x] Week 7: bid logic and the simulator: quantile ladder, CVaR sizing, clearing and settlement, walk-forward paper P&L (`notes/W7-bid-logic-and-simulator.md`)
-- [x] Week 8: risk and robustness: regimes, charge and clearing sensitivity, the tail-risk bound, a shuffle-the-target leakage test, the live ladder frozen on 2022-2023 (`notes/W8-risk-and-robustness.md`)
-- [x] Week 9: the live desk: GitHub Actions bid at 03:30 ET from the frozen ladder and the month's committed model, record the day-ahead results at 11:30, settle the day before on the hourly RT; dashboard, run log and alerts (`live/README.md`, `notes/W9-live-desk.md`); the plan's five clean consecutive days are counted on the dashboard
-- [x] Week 10: research note C, CHPE's first year: what 1,250 MW into Zone J did and did not do (`notes/C-chpe-first-year.md`); weekly desk notes written from the live files by the results job (`notes/weekly/`)
-- [ ] Live: the first two weekly desk notes land on 2026-12-14 and 2026-12-21; the plan's five clean consecutive days are counted on the dashboard
+Every New York zone pays a day-ahead premium in the typical hour and takes it back in the tails.
+The median hourly spread between the day-ahead and real-time price is positive in every zone and
+every year since 2021, between $1 and $7 per MWh, and day-ahead wins 54% to 68% of hours. The
+mean is another matter: the top 1% of hours carry swings of $150 to $2,900 per MWh, flip the
+annual mean negative in the downstate zones about every other year, and a trader who sold
+day-ahead at New York City every hour since 2021 lost about $32,000 per MW
+([note A](notes/A-day-ahead-premium-2021-2026.md)).
 
-## Setup
+A virtual transaction is the instrument that trades this spread without owning anything: virtual
+supply sells day-ahead and buys back real-time, virtual load the reverse, cleared against the
+day-ahead price and settled on the hourly real-time price, with a charge per cleared MWh. The
+desk's thesis is that a calibrated quantile forecast of tomorrow's real-time price, issued from
+what is public before 05:00, can sell the premium in the hours it is likely to be paid and stand
+aside, or buy, in the hours the tail is likely to arrive. Whether that is an edge or a short
+position in winter tail risk is the question the backtest, the risk note and the live record are
+there to answer.
+
+## 2. Market and data
+
+NYISO closes its day-ahead market at 05:00 ET on the day before, posts results mid-morning and
+settles virtuals on the hourly integrated real-time zonal price. Everything the desk reads is
+public: zonal prices with their energy, congestion and loss components; load forecast vintages;
+behind-the-meter solar; actual load; limiting constraints and interface flows; ancillary prices;
+fuel mix; the scheduled virtual load and supply by zone that NYISO posts with the results; and
+Open-Meteo's archived weather forecasts. The store holds January 2021 to date, 2.4 GB in DuckDB,
+with every row stamped with the time it became public.
+
+The one rule that everything else depends on is the point-in-time rule: a feature exists for an
+operating day only if it was public before 05:00 on the day before. `pit.build_information_set`
+builds that set for any day, every feature row carries the publish time that justified it, and
+`audit()` raises if any row is later than the cutoff. The operating day's own day-ahead price is
+never a feature; it is the clearing test. The assumptions behind the publish times are in
+section 10.
+
+## 3. Evidence
+
+**The premium is where congestion is, and so is the money (notes A and B).** The virtual market
+reconstructed from NYISO's two public files reproduces the market monitor's annual virtual
+trading table to the dollar: in 2025, 1,328 MW of virtual supply earned $1.26 per MWh and 1,052 MW
+of virtual load earned $3.38, and the money came in the tails, by virtual load in the spike
+months and by virtual supply in the one month day-ahead overshot, January 2026. The standing
+positions sit where congestion is: 325 MW of virtual supply in the Hudson Valley, 270 MW of
+virtual load in New York City, a West position that grew from 64 to 497 MW as that zone's
+real-time discount deepened. Convergence has not improved since 2021.
+
+**The forecast beats honest baselines out of sample ([W6](notes/W6-forecast-models-v1.md)).** A
+LightGBM quantile model with parameters fixed before the first run, refit on the first of each
+month from January 2022 on all earlier data and never shown the month it predicts, beats all
+four baselines on every zone and in 56 of 59 months. Against the strongest, yesterday's day-ahead
+curve with its own error distribution, the pinball loss is 18 to 22% lower. The median is
+honest, undercut 51% of the time. The tails are not: the 90% band holds 82% of outcomes.
+
+**A fixed ladder on those quantiles earns, and the earnings are concentrated
+([W7](notes/W7-bid-logic-and-simulator.md)).** Nine numbers fixed before the run: virtual supply
+offered at the 60th, 75th and 90th quantiles plus the charge, virtual load bid at the 40th, 25th
+and 10th minus it, each step sized by a CVaR(95%) budget and capped. Over 1,795 days from January
+2022 to November 2026 the ladder nets $1.30 per cleared MWh after a $0.50 charge, Sharpe 1.1,
+hit rate 57%, maximum drawdown $485 thousand, worst day −$238 thousand. The best 1% of days carry
+97% of the P&L and January 2026 alone 59%. Virtual supply is where the money is; virtual load
+barely covers its charges, because the day-ahead price that lets a load bid clear knows
+something the 05:00 forecast does not.
+
+![Cumulative P&L of the reference ladder, 2022 to 2026](notes/figures/W7-1-cumulative-pnl.png)
+
+**The line into the city did not change the city's premium
+([note C](notes/C-chpe-first-year.md)).** The Champlain Hudson Power Express delivered 1.33 TWh
+into Zone J in its first seven months, a 21% capacity factor, scheduled like an evening peaker
+and out for eighteen days in July. Zone J's real-time congestion component was higher after the
+line at the same city load in four load bins of five and unchanged in the top one; the city's
+premium over Zone G fell only because July 2025 had the heat; the upstate basis widened. What
+the line did do was take the city's own 138 kV constraints out of the day-ahead solution most
+of the time. The congestion dollars were never there; they are in the Hudson Valley on a few hot
+afternoons, in both summers, where a line that lands in Queens does nothing.
+
+![Zone J at matched city load, before and after CHPE](notes/figures/C4-load-matched.png)
+
+## 4. The desk
+
+**The ladder.** The live ladder keeps Week 7's six price levels and moves the sizing to a $100
+CVaR budget per step with a 10 MW cap and a 1 MW floor. It was chosen on January 2022 to
+December 2023 from twenty-four candidates by a rule written before the grid ran, the highest
+Sharpe among ladders clearing at least 300 MWh a day, and frozen in [`desk.yaml`](desk.yaml) on
+1 December 2026. On the held-out window, January 2024 to November 2026, it earns $0.88 per MWh at
+a Sharpe of 1.5 with half the Week 7 drawdown, and every year and every season is positive
+([W8](notes/W8-risk-and-robustness.md)). Any change to it is version 2, declared in a note.
+
+**The information set.** The bids job pulls a 45-day window of the nine feeds the panel reads
+into a small store on the runner, builds the day's rows under the same cutoff rules as the
+backtest, and predicts with the month's model. The model is refit locally on the first of each
+month on the full store and committed under `models/`; the daily job never trains.
+
+**The record.** The results job records which steps cleared against the posted day-ahead price
+and how far in the money, settles the day before on the hourly real-time price, rebuilds the
+dashboard and writes a desk note for every completed Monday-to-Sunday week under
+`notes/weekly/`. Every run is a row in `live/runs.csv`. A late sheet, a stand-down, a failed job
+or an overdue refit opens a GitHub issue. The charge is settled at NYISO's Rate Schedule 1 rate
+on virtual transactions, $0.1333 per cleared MWh in the 2024 posting, with the ladder's $0.50
+assumption shown beside it.
+
+## 5. Risk
+
+The money is winter money. December to February earns $4.41 per MWh at a Sharpe of 1.8 on the
+winter calendar; summer earns $0.24. Winter Storm Elliott's four days cost $109 thousand, 3.5%
+of the total, because the CVaR sizing had already cut the steps to a quarter of their size. The
+desk is a seller of tail risk that has kept 27 cents of each premium dollar.
+
+The forecast's own CVaR bounded the daily loss on 98.4% of days; the 1-in-100 day was one and a
+half times the mean daily budget and the worst day six and a half. A desk that must keep its
+worst day under a figure should budget a seventh of it. Each quarter dollar of charge costs
+about $0.17 per MWh and a fifth of a Sharpe point; a dollar of price impact on the clearing
+price would take three quarters of the P&L. Refit on a shuffled target, the model collapses to
+a climatology and loses to the seasonal and day-ahead baselines, so the pipeline does not leak
+the outcome.
+
+![Twenty-four ladders on the development window and held out](notes/figures/W8-4-grid.png)
+
+## 6. Live results
+
+The dashboard at [`live/README.md`](live/README.md) is the record: operating days with a sheet,
+settled days, P&L net of charges at the actual rate and at the ladder's assumed rate, the clean
+day streak the plan asks for (a scheduled run whose sheet finished before the 05:00 close), the
+90% band's coverage and the median's error on the live days, and clearing distance against the
+posted day-ahead price. The weekly notes under `notes/weekly/` read each week against the Week 8
+regime table. Nothing on either page is edited by hand.
+
+## 7. What I got wrong, and what is open
+
+- **The charge.** The plan assumed $0.50 per cleared MWh. NYISO's Rate Schedule 1 charge on
+  virtual transactions was $0.1066 in 2023 and $0.1333 in 2024, so the backtest understates the
+  P&L by about $0.37 per MWh on the same cleared set. The ladder still prices with $0.50, which
+  is conservative, and the dashboard shows both.
+- **The tails.** The 90% band holds 82% of outcomes. The ladder's CVaR sizing inherits the thin
+  tails, which is why the worst day runs to six budgets. Version 2 of the model should widen or
+  conformally scale the band before the tail bound is leaned on.
+- **The morning.** A sheet built at 03:30 sees one hour less of the real-time morning than the
+  backtest's 05:00 cutoff allowed. The live features are slightly noisier than the simulation's.
+- **Concentration.** Eighteen days carry 97% of the backtest's P&L. The live desk will be judged
+  on months that may contain none of them.
+- **Gas.** The store has no gas price (the EIA key is optional and was not set), and the 2023
+  misses point at it. A gas-level regime feature is the first version 2 candidate.
+- **Day one.** GitHub created no scheduled run on the desk's first morning, 3 December 2026; the
+  workflow file was touched to re-register its cron. The record starts when the first sheet lands.
+- **One summer.** Note C compares one summer with the line against one without, and Hydro-Québec
+  chooses the hours the line runs. Its first winter is the test the note cannot run.
+
+## 8. Reproduce
+
+Requirements: Python 3.12 and [uv](https://docs.astral.sh/uv/). No account, no key.
 
 ```bash
-uv sync --all-extras --group dev
-uv run pytest
-uv run desk smoke
+git clone https://github.com/nishantneupane/nyiso-virtual-desk.git && cd nyiso-virtual-desk
+make sync          # uv sync --all-extras --group dev
+make test          # 77 tests, in memory, under a minute
+make reproduce     # about twenty minutes: feeds, panel, models, ladder, comparison
 ```
 
-Optional: copy `.env.example` to `.env` and add a free EIA key for Henry Hub.
+`make reproduce` pulls twelve complete months of hourly feeds into the store, builds the
+point-in-time panel, fits the own-load and quantile price models for each of the last three
+months on the rows before it, prices the frozen ladder, clears it against the day-ahead price,
+settles it on real time and prints the result beside the full run's figures for the same months
+(`notes/figures/W11-reference.csv`). Nothing is tuned and nothing is skipped; the one difference
+from the full run is that each month's model sees under a year of history instead of up to five,
+and the comparison isolates that difference. On 4 December 2026 a fresh run took sixteen
+minutes on a laptop, fourteen of them pulling the feeds. Files land under `data/reproduce/`.
 
-## Layout
+The full path is the one the notes were written from:
+
+```bash
+uv run desk backfill --start 2021-01-01          # hourly feeds 2021 to date (an afternoon)
+uv run desk backfill --start 2021-01-01 --rt5    # plus 5-minute prices, flows and RT constraints (large)
+uv run desk model build && uv run desk model load && uv run desk model price   # panel, walk-forward (about 80 minutes)
+uv run desk model evaluate && uv run desk sim backtest && uv run desk sim risk # W6, W7, W8 tables and figures
+uv run desk research dart|virtuals|congestion|chpe                               # notes A, B, W4, C
+```
+
+## 9. Layout
 
 ```
-desk.yaml                 market clock, zones, weather stations, publish-time assumptions
+desk.yaml                 market clock, zones, weather stations, publish-time assumptions, the frozen ladder, the live block
 src/nyiso_desk/
-  config.py               settings loaded from desk.yaml and .env
-  clock.py                Eastern wall clock, DST-safe hour grid, DA close and results times
-  schema.py               DuckDB tables; every feed table carries publish_time
-  store.py                DuckDB store with INSERT OR REPLACE upserts on primary keys
+  config.py clock.py      settings from desk.yaml and .env; Eastern wall clock, DST-safe hour grid, DA close
+  schema.py store.py      DuckDB tables, every feed table with publish_time; upserts on primary keys
   pit.py                  build_information_set(): what was knowable before the close, plus audit()
   settle.py               one virtual transaction: clearing, settlement, hourly integration of 5-minute RT
-  model/features.py       the point-in-time feature panel: one row per day, hour, zone (Week 6)
-  model/baselines.py      persistence, last week, seasonal mean, yesterday's DA, each with trailing-error quantiles
-  model/lgbm.py           monthly walk-forward LightGBM: quantile price model and the load model
-  model/evaluate.py       pinball loss, coverage, reliability, skill tables and figures
-  sim/ladder.py           quantiles to stepped virtual supply and load curves, CVaR sizing (Week 7)
-  sim/backtest.py         clearing against DA, settlement on RT, charges, P&L scores and attribution
-  sim/risk.py             regimes, sensitivities, the CVaR tail bound, the configuration grid (Week 8)
-  live/models.py          the month's boosters: monthly local refit, gzipped text, manifest, daily load (Week 9)
-  live/feeds.py           a rolling 45-day store of the feeds the panel reads, pulled fresh on the runner
-  live/desk.py            the bids job, the results job, settlement, run records
-  live/dashboard.py       the track record, figures and live/README.md from the committed files
-  live/weekly.py          the weekly desk note, one per Monday-to-Sunday week, from the same files (Week 10)
-  research/chpe.py        note C: the line's schedule and outages, Zone J before and after, interfaces, constraints
-  ingest/nyiso.py         NYISO public feeds via gridstatus, mapped to the schema
-  ingest/weather.py       Open-Meteo ERA5 actuals and "previous runs" archived forecasts
-  ingest/gas.py           EIA daily Henry Hub
+  ingest/                 NYISO via gridstatus, the P-59 and P-30 reports, Open-Meteo, EIA; backfill.py runs them all
+  model/                  features.py the point-in-time panel; baselines.py; lgbm.py the walk-forward; evaluate.py
+  sim/                    ladder.py quantiles to bids and CVaR sizing; backtest.py clearing, settlement, scores; risk.py
+  live/                   models.py the month's boosters; feeds.py the 45-day store; desk.py the two jobs; dashboard.py; weekly.py
+  research/               dart.py (A), congestion.py (W4), virtuals.py (B), chpe.py (C)
+  reproduce.py            `desk reproduce`: the short-window pipeline and its comparison to the full run
   cli.py                  the `desk` command
-tests/                    clock, store, settlement, transforms, point-in-time traps, simulator, risk, live desk
+tests/                    77 tests: clock, store, settlement, point-in-time traps, models, simulator, risk, live desk, weekly notes, CHPE, reproduce
 bids/                     one sheet per operating day, committed by the bids job before 05:00 ET
-live/                     the live desk's records: forecasts, results, settled P&L, feeds, runs, the dashboard
-models/                   the live model by month (gzipped LightGBM text and a manifest), from `desk live train`
-notes/                    research notes A, B, C, the weekly write-ups W4 to W9, and notes/weekly/ (the desk's weeks)
+live/                     forecasts, results, settled P&L, feeds, runs.csv, the dashboard
+models/                   the live model by month (gzipped LightGBM text and a manifest)
+notes/                    research notes A, B, C; weekly build notes W4 to W9; notes/weekly/ the desk's weeks; figures/
 .github/workflows/        live-bids (03:30 ET), live-results (11:30 ET), tests
 ```
 
-## The point-in-time rule
+Commands by area:
+
+```bash
+uv run desk research dart | virtuals | chpe      # notes A, B, C tables and figures into notes/figures
+uv run desk research congestion --days 2026-07-01,2026-01-20 ; uv run desk research day --day 2026-07-01
+uv run desk model build | load | price | evaluate | leakage
+uv run desk sim backtest | bids --day 2026-07-01 | risk
+uv run desk live train --month 2026-12 | bids --dry-run --force | results --dry-run --force | status | dashboard | weekly
+uv run desk reproduce [--months 12 --test-months 3]   # section 8; --write-reference rebuilds the full-run table
+make lint typecheck test                               # ruff, mypy, pytest
+```
+
+## 10. The point-in-time rule, in detail
 
 `build_information_set(store, day)` returns features and outcomes for an operating day using
-the cutoff `clock.da_close(day)`, which is 05:00 ET on the day before. Every feature row carries
-the publish_time that justified it, and `audit()` raises `LeakageError` if any row is later than
-the cutoff. Forecasts resolve to the latest vintage that existed before the cutoff. The operating
-day's own DA price is never a feature; it is the clearing test.
-
-Publish-time assumptions live in `desk.yaml`:
+the cutoff `clock.da_close(day)`, 05:00 ET on the day before. Forecasts resolve to the latest
+vintage that existed before the cutoff. Publish-time assumptions for feeds that carry no
+timestamp live in `desk.yaml` and are conservative on purpose:
 
 | Feed | Assumed public at | Why |
 |---|---|---|
@@ -93,110 +242,27 @@ Publish-time assumptions live in `desk.yaml`:
 | RT hourly prices | interval end + 15 min | integrated after the hour |
 | Actual zonal load, fuel mix | interval end + 10 min | near real time |
 | Load forecast, BTM solar forecast, outage forecast | the publish time in NYISO's file | real publish time |
-| Weather archived forecasts | interval − N days + 6 h | Open-Meteo previous-day-N run plus a conservative latency; with an 05:00 close only lead 2 qualifies |
+| Weather archived forecasts | interval − N days + 6 h | Open-Meteo previous-day-N run plus a latency; with an 05:00 close only lead 2 qualifies |
 | Weather actuals | interval end + 5 days | ERA5 availability |
 | EIA Henry Hub daily | trade date + 7 days | EIA refreshes the daily series weekly |
 
-Open-Meteo dates are UTC; the `desk` commands pad the end date by one day so an Eastern operating day is fully covered.
+Open-Meteo dates are UTC; the `desk` commands pad the end date by one day so an Eastern operating
+day is fully covered.
 
-## Research
+## 11. Build log
 
-```bash
-uv run desk research dart      # note A tables (CSV) and figures into notes/figures
-uv run desk research congestion --days 2026-07-01,2026-01-20   # Week 4 tables, figures and narrated days
-uv run desk research day --day 2026-07-01                      # one operating day: prices, what bound, flows vs limits, load miss
-uv run desk research virtuals                                  # note B: scheduled virtuals by zone/hour, gross P&L, convergence, monitor check
-uv run desk research chpe                                      # note C: CHPE's schedule and outages, Zone J before and after, C-*.csv and C1-C5 figures
-```
+The project followed a twelve-week plan, one note per week, each note written before the next
+week's work began and never edited after.
 
-## Week-6 models
-
-```bash
-uv run desk model build        # feature panel for 2021-2026 into data/model/panel.parquet, cross-checked against pit
-uv run desk model load         # walk-forward own zonal load forecast from archived weather (monthly refits, 2022-2026)
-uv run desk model price        # walk-forward LightGBM quantiles q05..q95 of hourly RT LBMP by zone (about 80 minutes)
-uv run desk model evaluate     # scores against the four baselines; W6-*.csv and figures into notes/figures
-```
-
-Every feature in the panel was public before 05:00 ET on the day before (the rules are in the
-module docstring of `model/features.py`), models are refit on the first of each month on all
-earlier data, and hyperparameters were fixed before the first run. Monthly predictions are cached
-under `data/model/` so an interrupted run resumes.
-
-Version 1 beats all four baselines on every zone and in 56 of 59 months out of sample
-(pinball 5.8 against 7.3 for yesterday's DA price); the median is centred but the 90% band
-holds 82% of outcomes, so the tails are not yet honest. Details and figures are in the note.
-
-## Week-7 simulator
-
-```bash
-uv run desk sim backtest                 # ladder from the quantiles, cleared against DA, settled on RT; W7-* tables and figures
-uv run desk sim bids --day 2026-07-01    # the bid sheet for one day: zone, hour, side, level, price, mw
-```
-
-The ladder offers virtual supply at the 60, 75 and 90% quantiles plus the charge and bids virtual
-load at the 40, 25 and 10% quantiles minus it, sized by a $250 CVaR(95%) budget per step and capped
-at 5 MW; every number was fixed before the first run (`sim/ladder.py`). Over 2022 to November 2026
-the ladder nets $1.30 per cleared MWh after a $0.50/MWh charge with a Sharpe of 1.1, but 97% of the
-P&L sits in the best 1% of days and the hours outside the forecast band give back more than the
-total. Details are in the note.
-
-## Week-8 risk
-
-```bash
-uv run desk sim risk                     # regimes, charge and clearing sensitivity, tail bound, 24-ladder grid; W8-* tables and figures
-uv run desk model leakage                # refits six months with the training target shuffled; skill must vanish
-```
-
-Winter earns $4.41 per MWh and summer $0.24; Elliott's four days cost $109k; a dollar of price
-impact would take three quarters of the P&L; the forecast's own CVaR bounded the daily loss on 98%
-of days and the worst day was six budgets. The live ladder in `desk.yaml` was chosen on 2022-2023
-from 24 candidates (CVaR-governed sizing: $100 budget, 10 MW cap) and on the held-out 2024 to
-November 2026 window earns $0.88 per MWh at a Sharpe of 1.5 with half the Week 7 drawdown.
-Refit on a shuffled target, the model collapses to a climatology and loses to the seasonal
-and DA baselines, so the feature pipeline does not leak the outcome (`W8-leakage.csv`).
-
-## Week-9 live desk
-
-```bash
-uv run desk live train --month 2026-12     # monthly, locally: fit the month's model on the full panel, then commit models/2026-12
-uv run desk live bids --dry-run --force    # what the 03:30 job does, written under data/live/dry-run
-uv run desk live results --dry-run --force # what the 11:30 job does
-uv run desk live status                    # the track record and the clean-day streak from the committed files
-uv run desk live dashboard                 # rebuild live/README.md and its figures
-uv run desk live weekly                    # write notes/weekly/YYYY-MM-DD.md for every complete week (the results job does this on Mondays)
-```
-
-Three GitHub Actions workflows run the desk without a hand on it. `live-bids` fires at 03:30 ET on
-the day before the operating day: it pulls a 45-day window of the nine feeds the panel reads into
-a small store on the runner, builds the day's panel under the same 05:00 cutoff rules as the
-backtest, predicts with the month's committed model, prices the frozen ladder and commits
-`bids/YYYY-MM-DD.csv` before the close. `live-results` fires at 11:30 ET: it records which steps
-cleared against the posted day-ahead price and how far in the money, settles the day before on
-the hourly integrated real-time price, rebuilds the dashboard, and refreshes the weekly desk
-notes in `notes/weekly/` (Week 10: one per Monday-to-Sunday week, a deterministic function of
-the committed files, so a late settlement updates the week it belongs to). Every run is a row in
-`live/runs.csv`; a late sheet, a stand-down, a failed job or an overdue refit opens a GitHub
-issue. The charge is settled at NYISO's Rate Schedule 1 rate on virtual transactions, $0.1333
-per cleared MWh in the 2024 posting, with the ladder's $0.50 assumption shown beside it.
-The model is refit on the first of each month on this machine (the full panel is 570,000 rows
-from a 2.4 GB store) and committed; the daily job never trains. Details are in the note.
-
-## Week-2 backfill
-
-```bash
-uv run desk backfill --start 2021-01-01          # hourly prices, forecasts, load, constraints, AS, outages, fuel mix, weather
-uv run desk backfill --start 2021-01-01 --rt5    # add 5-minute prices, flows and RT constraints once the rest is complete
-uv run desk ingest virtuals --start 2021-01-01 --end 2026-12-01   # scheduled virtual load/supply by zone (P-59) and DAM totals (P-30)
-uv run desk coverage
-uv run desk pit --day 2026-07-15                 # information set + leakage audit for one day
-```
-
-## Week 2 is done when
-
-One call returns the full pre-05:00 information set and the realized outcome for any
-(date, hour, zone), the leakage audit passes on every day in the backfill, and the DST tests pass.
-
-## Trading memo (to be written)
-
-Thesis. Market. Edge hypotheses. Evidence. Risk. Live results. What I got wrong.
+- [x] Weeks 1 and 2: schema, clock, point-in-time information set with a leakage audit, ingestion, backfill 2021 to date with the audit passing on all 2,157 days
+- [x] Week 3: note A, the day-ahead premium by zone (`notes/A-day-ahead-premium-2021-2026.md`)
+- [x] Week 4: fundamentals and congestion, with 5-minute flows and RT constraints (`notes/W4-fundamentals-and-congestion.md`)
+- [x] Week 5: note B, the virtual market from the outside (`notes/B-virtual-market-from-outside.md`)
+- [x] Week 6: forecast models version 1 (`notes/W6-forecast-models-v1.md`)
+- [x] Week 7: bid logic and the simulator (`notes/W7-bid-logic-and-simulator.md`)
+- [x] Week 8: risk and robustness, the live ladder frozen (`notes/W8-risk-and-robustness.md`)
+- [x] Week 9: the live desk on GitHub Actions (`notes/W9-live-desk.md`, `live/README.md`)
+- [x] Week 10: note C, CHPE's first year (`notes/C-chpe-first-year.md`); weekly desk notes from the live files (`notes/weekly/`)
+- [x] Week 11: this memo, the ten-slide deck (`notes/deck/`), `make reproduce`, mypy clean
+- [ ] Live: five clean consecutive days, then eight or more weeks of record; the first two weekly notes land on 14 and 21 December 2026
+- [ ] Phase 2: the Zone J congestion desk, paired virtuals against the TCC auction (plan, section 7)

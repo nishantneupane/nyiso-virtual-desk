@@ -77,7 +77,9 @@ class Store:
         for t in schema.TABLES:
             cols = schema.columns_of(t)
             tcol = "interval_start" if "interval_start" in cols else "trade_date"
-            r = self.con.execute(f"SELECT count(*), min({tcol}), max({tcol}) FROM {t}").fetchone()
+            r = self.con.execute(
+                f"SELECT count(*), min({tcol}), max({tcol}) FROM {t}"
+            ).fetchone() or (0, None, None)
             rows.append({"table": t, "rows": r[0], "first": r[1], "last": r[2]})
         return pd.DataFrame(rows)
 

@@ -132,7 +132,7 @@ def load_ladder(config_path: Path | None = None) -> Ladder:
     if unknown:
         raise KeyError(f"unknown ladder keys in desk.yaml: {unknown}")
     kw = {k: tuple(v) if isinstance(v, list) else v for k, v in cfg.items()}
-    return Ladder(**kw)
+    return Ladder(**kw)  # type: ignore[arg-type]
 
 
 def bid_file(bids: pd.DataFrame, day) -> pd.DataFrame:

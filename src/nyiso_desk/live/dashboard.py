@@ -500,7 +500,7 @@ def render(
             L.append("## Clearing: how far in the money, how much of the market")
             L.append("")
             itm = cleared["in_the_money"]
-            rows = [
+            itm_rows: list[tuple[str, str]] = [
                 ("Cleared steps", f"{len(cleared):,}"),
                 ("Within $1 of the DA", f"{(itm <= 1).mean():.0%}"),
                 ("Within $2 of the DA", f"{(itm <= 2).mean():.0%}"),
@@ -509,14 +509,14 @@ def render(
             ]
             share = cleared["share_of_market"].dropna()
             if not share.empty:
-                rows.append(
+                itm_rows.append(
                     (
                         "Our cleared MW as a share of the market's scheduled virtual MW on our side, median",
                         f"{share.median():.1%}",
                     )
                 )
-                rows.append(("Same, maximum zone-hour", f"{share.max():.0%}"))
-            L.append(_table(pd.DataFrame(rows, columns=["", ""])))
+                itm_rows.append(("Same, maximum zone-hour", f"{share.max():.0%}"))
+            L.append(_table(pd.DataFrame(itm_rows, columns=["", ""])))
             L.append("")
             L.append(
                 "_Week 8 found that steps within $5 of the DA were 62% of the cleared steps and 13% "

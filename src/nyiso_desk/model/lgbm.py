@@ -170,6 +170,17 @@ def read_predictions(out_dir: Path) -> pd.DataFrame:
     )
 
 
+def with_own_load(panel: pd.DataFrame, load_dir: Path) -> pd.DataFrame:
+    """Attach the walk-forward own load forecast (and its gap to NYISO's) as price features."""
+    pred = read_predictions(load_dir)
+    if pred.empty:
+        return panel
+    pred = pred[["zone", "day", "hour", "pred"]].rename(columns={"pred": "own_lf"})
+    out = panel.merge(pred, on=["zone", "day", "hour"], how="left")
+    out["own_minus_lf"] = out["own_lf"] - out["lf"]
+    return out
+
+
 def read_importance(out_dir: Path) -> pd.DataFrame:
     """Mean share of gain per feature across the monthly models."""
     files = sorted(out_dir.glob("importance-*.csv"))

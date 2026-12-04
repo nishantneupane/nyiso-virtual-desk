@@ -11,7 +11,7 @@ from rich import print as rprint
 from rich.table import Table
 
 from nyiso_desk import clock
-from nyiso_desk.config import load_settings
+from nyiso_desk.config import Settings, load_settings
 from nyiso_desk.pit import LeakageError, build_information_set
 from nyiso_desk.store import Store
 
@@ -24,7 +24,7 @@ ingest = typer.Typer(
 app.add_typer(ingest, name="ingest")
 
 
-def _store() -> tuple[Store, object]:
+def _store() -> tuple[Store, Settings]:
     s = load_settings()
     return Store(s.db_path), s
 
@@ -235,50 +235,103 @@ def backfill(
     verbose: bool = True,
 ) -> None:
     """The Week-2 backfill in one command. Each step is isolated; failures are reported, not fatal."""
-    from nyiso_desk.ingest.gas import GasIngestor
-    from nyiso_desk.ingest.weather import WeatherIngestor
+    from nyiso_desk.ingest import backfill as BF
 
     store, s = _store()
     end = end or str(date.today())
-    ing = _nyiso(store, s, verbose)
-    steps = [
-        ("DA zonal prices", lambda: ing.lmp_da_hourly(start, end)),
-        ("RT hourly zonal prices", lambda: ing.lmp_rt_hourly(start, end)),
-        ("load forecast vintages", lambda: ing.load_forecast(start, end)),
-        ("BTM solar forecast vintages", lambda: ing.btm_solar_forecast(start, end)),
-        ("actual zonal load", lambda: ing.load_actual_hourly(start, end)),
-        ("DA limiting constraints", lambda: ing.constraints_da_hourly(start, end)),
-        ("DA ancillary prices", lambda: ing.as_prices_da_hourly(start, end)),
-        (
-            "scheduled virtuals by zone (P-59)",
-            lambda: _reports(store, s, verbose).zonal_bid_load(start, end),
-        ),
-        (
-            "DAM offered/scheduled totals (P-30)",
-            lambda: _reports(store, s, verbose).dam_energy(start, end),
-        ),
-        ("generation outage forecast (latest vintage)", lambda: ing.gen_outages()),
-        ("fuel mix", lambda: ing.fuel_mix(start, end)),
-        (
-            "weather actuals",
-            lambda: WeatherIngestor(store, s).actuals(
-                start, (pd.Timestamp(end) - pd.Timedelta(days=6)).strftime("%Y-%m-%d")
-            ),
-        ),
-        ("weather forecasts", lambda: WeatherIngestor(store, s).forecasts(start, _pad_utc(end))),
-    ]
-    if rt5:
-        steps.insert(2, ("RT 5-minute zonal prices", lambda: ing.lmp_rt_5min(start, end)))
-        steps.insert(3, ("interface flows 5-minute", lambda: ing.interface_flows(start, end)))
-        steps.insert(4, ("RT limiting constraints", lambda: ing.constraints_rt_5min(start, end)))
-    if s.eia_api_key:
-        steps.append(("Henry Hub", lambda: GasIngestor(store, s).henry_hub_daily(start, end)))
-    for name, fn in steps:
-        try:
-            rprint(f"[bold]{name}[/bold]: {fn()} rows")
-        except Exception as exc:  # noqa: BLE001 - report and continue
-            rprint(f"[red]{name} failed:[/red] {exc}")
+    BF.run(store, s, start, end, rt5=rt5, verbose=verbose, log=_log_step)
     _print_df(store.coverage(), "store coverage")
+
+
+def _log_step(message: str) -> None:
+    name, _, rest = message.partition(": ")
+    if " failed: " in message:
+        name, _, rest = message.partition(" failed: ")
+        rprint(f"[red]{name} failed:[/red] {rest}")
+    elif rest:
+        rprint(f"[bold]{name}[/bold]: {rest}")
+    else:
+        rprint(message)
+
+
+def _comparison_table(comparison: pd.DataFrame) -> Table:
+    """The reproduce run beside the full run, in thousands so it fits an 80-column terminal."""
+    t = Table(title="this run against the full run, same months, same ladder")
+    for col in ("month", "MWh k", "full", "net $k", "full", "$/MWh", "full", "hit", "full"):
+        t.add_column(col, justify="left" if col == "month" else "right", no_wrap=True)
+
+    def k(v: float) -> str:
+        return "" if pd.isna(v) else f"{v / 1000:,.1f}"
+
+    def f2(v: float) -> str:
+        return "" if pd.isna(v) else f"{v:.2f}"
+
+    def pct(v: float) -> str:
+        return "" if pd.isna(v) else f"{v:.0%}"
+
+    for _, r in comparison.iterrows():
+        t.add_row(
+            r["label"],
+            k(r["mwh"]),
+            k(r["mwh_full"]),
+            k(r["pnl"]),
+            k(r["pnl_full"]),
+            f2(r["pnl_per_mwh"]),
+            f2(r["pnl_per_mwh_full"]),
+            pct(r["hit_rate"]),
+            pct(r["hit_rate_full"]),
+        )
+    return t
+
+
+@app.command()
+def reproduce(
+    months: int = typer.Option(12, help="complete months of hourly feeds to pull"),
+    test_months: int = typer.Option(3, help="of those, the last N are backtested month by month"),
+    out: str = typer.Option("data/reproduce", help="panel, models, settled bids, comparison"),
+    today: str = typer.Option(None, help="YYYY-MM-DD; the window ends at the start of its month"),
+    write_reference: bool = typer.Option(
+        False, help="instead: write notes/figures/W11-reference.csv from the full run's predictions"
+    ),
+    price_dir: str = typer.Option(
+        "data/model/price", help="full-run predictions, for the reference"
+    ),
+) -> None:
+    """Fresh clone to a backtest on recent months: feeds, panel, models, frozen ladder, comparison."""
+    from nyiso_desk import reproduce as R
+
+    if write_reference:
+        table = R.write_reference(Path(price_dir))
+        rprint(f"{len(table)} months -> {R.REFERENCE}")
+        return
+    store, s = _store()
+    w = R.window(today or date.today(), months, test_months)
+    start, end = w.dates()
+    rprint(
+        f"[bold]window[/bold] {start} to {end}: {months} months of feeds, "
+        f"backtest {w.first_test:%b %Y} to {w.last_test:%b %Y} "
+        f"({w.training_months} months of history before the first)"
+    )
+    res = R.run(store, s, w, out_dir=Path(out), log=_log_step)
+    m = res["metrics"]
+    rprint(_comparison_table(res["comparison"]))
+    rprint(
+        f"ladder {res['ladder']}; {m['days']} days, Sharpe {m['sharpe']:.2f}, "
+        f"hit rate on days {m['hit_rate_days']:.0%}, worst day {m['worst_day_pnl']:,.0f}, "
+        f"max drawdown {m['max_drawdown']:,.0f}"
+    )
+    secs = res["timings"]
+    rprint(
+        "elapsed: "
+        + ", ".join(f"{k} {v / 60:.1f} min" for k, v in secs.items() if k != "total")
+        + f"; total {secs['total'] / 60:.1f} min"
+    )
+    rprint(
+        "The full run's models were fit on every month since 2021; this run's saw "
+        f"{w.training_months} to {w.training_months + test_months - 1} months. "
+        f"Files under {out}/; the full path is `desk backfill`, `desk model build|load|price`, "
+        "`desk sim backtest`."
+    )
 
 
 @app.command()
@@ -579,16 +632,9 @@ def _panel(path: Path) -> pd.DataFrame:
 
 
 def _with_own_load(panel: pd.DataFrame, load_dir: Path) -> pd.DataFrame:
-    """Attach the walk-forward own load forecast (and its gap to NYISO's) as price features."""
-    from nyiso_desk.model.lgbm import read_predictions
+    from nyiso_desk.model.lgbm import with_own_load
 
-    pred = read_predictions(load_dir)
-    if pred.empty:
-        return panel
-    pred = pred[["zone", "day", "hour", "pred"]].rename(columns={"pred": "own_lf"})
-    out = panel.merge(pred, on=["zone", "day", "hour"], how="left")
-    out["own_minus_lf"] = out["own_lf"] - out["lf"]
-    return out
+    return with_own_load(panel, load_dir)
 
 
 @model.command("build")

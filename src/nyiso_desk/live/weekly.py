@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -83,7 +84,7 @@ def _cleared(df: pd.DataFrame) -> pd.DataFrame:
 def record_stats(track: pd.DataFrame) -> dict:
     """Totals over the settled days of a track table: the dashboard's arithmetic, in one place."""
     s = track[track["settled"].eq(True)] if not track.empty else track
-    out = {"days_settled": len(s)}
+    out: dict[str, Any] = {"days_settled": len(s)}
     if s.empty:
         return out
     pnl = s["pnl"].astype(float)
@@ -116,7 +117,7 @@ def week_stats(t: dict, sunday: date) -> dict:
     """Everything the note says about one week, as numbers."""
     track = t["track"]
     days = week_days(sunday)
-    st = {"sunday": sunday, "monday": days[0], "n_days": 7}
+    st: dict[str, Any] = {"sunday": sunday, "monday": days[0], "n_days": 7}
     st["track"] = track
     st["days_with_sheet"] = len(track)
     st["days_before_start"] = (
@@ -395,7 +396,7 @@ def _runs_and_record(L: list[str], st: dict, ref: dict | None) -> None:
         n_res = int((runs["job"] == "results").sum())
         L.append(
             f"{_n(n_bids, 'bids run')} and {_n(n_res, 'results run')} touched the week's "
-            f"operating days; {len(bad)} ended in a status other than ok, skip or waiting."
+            f"operating days; {0 if bad is None else len(bad)} ended in a status other than ok, skip or waiting."
         )
         if bad is not None and not bad.empty:
             L.append("")

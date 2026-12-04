@@ -32,7 +32,7 @@ class GasIngestor:
         rows = []
         offset = 0
         while True:
-            params = {
+            params: dict[str, str | int | None] = {
                 "api_key": self.settings.eia_api_key,
                 "frequency": "daily",
                 "data[0]": "value",

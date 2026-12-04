@@ -69,7 +69,7 @@ def load_live_config(config_path: Path | None = None) -> LiveConfig:
     if unknown:
         raise KeyError(f"unknown live keys in desk.yaml: {unknown}")
     kw = {k: tuple(v) if isinstance(v, list) else v for k, v in cfg.items()}
-    return LiveConfig(**kw)
+    return LiveConfig(**kw)  # type: ignore[arg-type]
 
 
 # -- clock -------------------------------------------------------------------------------------
