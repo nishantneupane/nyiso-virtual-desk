@@ -137,7 +137,8 @@ the outcome.
 
 The dashboard at [`live/README.md`](live/README.md) is the record: operating days with a sheet,
 settled days, P&L net of charges at the actual rate and at the ladder's assumed rate, the clean
-day streak the plan asks for (a scheduled run whose sheet finished before the 05:00 close), the
+day streak the plan asks for (a run no hand started, from GitHub's cron or an outside
+scheduler, whose sheet finished before the 05:00 close), the
 90% band's coverage and the median's error on the live days, and clearing distance against the
 posted day-ahead price. The weekly notes under `notes/weekly/` read each week against the Week 8
 regime table. Nothing on either page is edited by hand.
@@ -161,8 +162,10 @@ regime table. Nothing on either page is edited by hand.
   4 December 2026, so operating days 4 and 5 December have no sheet. It did run a slot outside
   the window, and a results slot seven hours early, so the crons were registered and the busy
   :30 minutes were being dropped. The bids cron now fires every twenty minutes at odd minutes
-  from 07:00 to 10:00 UTC; the job's own gate makes the extra slots harmless. The record starts
-  when the first sheet lands, and the lost days stay on this list.
+  from 07:00 to 10:00 UTC; the job's own gate makes the extra slots harmless. GitHub's scheduler
+  then kept firing hours late, so the jobs can also be dispatched by an outside scheduler
+  (`.github/workflows/README.md`); such runs count as unattended. The record starts when the
+  first sheet lands, and the lost days stay on this list.
 - **One summer.** Note C compares one summer with the line against one without, and Hydro-Québec
   chooses the hours the line runs. Its first winter is the test the note cannot run.
 

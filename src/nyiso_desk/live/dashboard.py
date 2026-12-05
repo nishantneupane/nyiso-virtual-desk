@@ -141,11 +141,15 @@ def track_record(paths: Paths) -> pd.DataFrame:
     return t[TRACK_COLUMNS].sort_values("day", ignore_index=True)
 
 
+# Runs no hand started: GitHub's own cron, or an outside scheduler dispatching the workflow.
+UNATTENDED = ("schedule", "outside-cron")
+
+
 def clean_streak(track: pd.DataFrame) -> int:
-    """Consecutive latest operating days whose sheet came from a scheduled run before the close."""
+    """Consecutive latest days whose sheet came from an unattended run (UNATTENDED) before the close."""
     n = 0
     for _, r in track.sort_values("day", ascending=False).iterrows():
-        if r["status"] == "ok" and bool(r["before_close"]) and r["trigger"] == "schedule":
+        if r["status"] == "ok" and bool(r["before_close"]) and r["trigger"] in UNATTENDED:
             n += 1
         else:
             break

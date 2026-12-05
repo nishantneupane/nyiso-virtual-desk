@@ -95,7 +95,9 @@ def operating_day_for(now: pd.Timestamp) -> date:
 
 
 def trigger() -> str:
-    return os.environ.get("GITHUB_EVENT_NAME", "local")
+    """What started the run: `outside-cron` when an outside scheduler dispatched it (DESK_TRIGGER),
+    otherwise GitHub's event name (`schedule`, `workflow_dispatch`), or `local`."""
+    return os.environ.get("DESK_TRIGGER") or os.environ.get("GITHUB_EVENT_NAME", "local")
 
 
 # -- files -------------------------------------------------------------------------------------

@@ -22,6 +22,10 @@ on:
         description: "Run everything, commit nothing"
         type: boolean
         default: false
+      trigger:
+        description: "Leave empty by hand. An outside scheduler passes outside-cron so the run counts as unattended."
+        required: false
+        default: ""
 permissions:
   contents: write
   issues: write
@@ -46,6 +50,7 @@ jobs:
           DAY: ${{ inputs.day }}
           FORCE: ${{ inputs.force }}
           DRY_RUN: ${{ inputs.dry_run }}
+          DESK_TRIGGER: ${{ inputs.trigger }}
         run: |
           args=""
           if [ -n "$DAY" ]; then args="$args --day $DAY"; fi

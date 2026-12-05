@@ -299,3 +299,27 @@ def test_github_output_and_forecast_sheet(tmp_path, monkeypatch):
     f = D.forecast_sheet(pred, date(2026, 11, 1))  # the 25-hour day: hour 1 maps to its first copy
     assert list(f.columns) == D.FORECAST_COLUMNS and f["interval_start"].notna().all()
     assert f.loc[f["hour"] == 23, "interval_start"].iloc[0] == et("2026-11-01 23:00")
+
+
+def test_clean_streak_counts_unattended_runs_only():
+    t = pd.DataFrame(
+        {
+            "day": [date(2026, 12, 1), date(2026, 12, 2), date(2026, 12, 3), date(2026, 12, 4)],
+            "status": ["ok", "ok", "ok", "ok"],
+            "before_close": [True, True, True, True],
+            "trigger": ["workflow_dispatch", "schedule", "outside-cron", "schedule"],
+        }
+    )
+    assert DB.clean_streak(t) == 3
+    t.loc[3, "trigger"] = "workflow_dispatch"
+    assert DB.clean_streak(t) == 0
+
+
+def test_trigger_names_the_outside_scheduler(monkeypatch):
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.delenv("DESK_TRIGGER", raising=False)
+    assert D.trigger() == "workflow_dispatch"
+    monkeypatch.setenv("DESK_TRIGGER", "outside-cron")
+    assert D.trigger() == "outside-cron"
+    monkeypatch.setenv("DESK_TRIGGER", "")
+    assert D.trigger() == "workflow_dispatch"
