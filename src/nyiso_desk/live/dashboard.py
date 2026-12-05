@@ -367,7 +367,7 @@ def render(
     L.append("")
     if not days:
         L.append(
-            "No operating day has been bid yet. The bids workflow runs at 03:30 ET and commits "
+            "No operating day has been bid yet. The bids workflow runs from 03:15 ET and commits "
             "`bids/YYYY-MM-DD.csv` for the next operating day; the results workflow records the "
             "day-ahead results at 11:30 ET and settles the day before."
         )

@@ -1,12 +1,14 @@
 # The bids job of the live desk (Week 9). It runs on the day before the operating day and must
-# finish before NYISO's 05:00 ET close. GitHub crons are UTC and drift by minutes, so three slots
-# cover standard time, daylight time and one retry; `desk live bids` checks the Eastern clock and
-# exits cleanly outside 03:15 to 04:50 ET or when the day's sheet already exists.
-# No scheduled run fired on 2026-12-03, the first day; this file was touched so GitHub re-reads the cron.
+# finish before NYISO's 05:00 ET close. GitHub crons are UTC, drift by minutes and are dropped
+# outright at busy minutes: on 3 and 4 December 2026 none of the :30 slots inside the window ran,
+# while a :30 slot outside it did. So the schedule now fires every twenty minutes at odd minutes
+# across 07:00 to 10:00 UTC, which covers standard time, daylight time and several retries;
+# `desk live bids` checks the Eastern clock and exits cleanly outside 03:15 to 04:50 ET or when the
+# day's sheet already exists, so the extra slots cost a few seconds each and never bid twice.
 name: live-bids
 on:
   schedule:
-    - cron: "30 7,8,9 * * *"
+    - cron: "17,37,57 7,8,9 * * *"
   workflow_dispatch:
     inputs:
       day:

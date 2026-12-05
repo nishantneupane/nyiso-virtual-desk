@@ -1,7 +1,7 @@
 # NYISO Virtual Desk
 
 A paper-traded day-ahead virtual trading desk on NYISO, run live from this repository. Every
-operating day a GitHub Actions job builds the pre-close information set at 03:30 ET, prices a
+operating day a GitHub Actions job builds the pre-close information set from 03:15 ET, prices a
 frozen ladder of virtual supply and virtual load bids at the eleven New York zones from a
 quantile forecast of the real-time price, and commits the sheet before the 05:00 close. A second
 job records what cleared and settles it on the hourly real-time price net of NYISO's charge. The
@@ -157,8 +157,12 @@ regime table. Nothing on either page is edited by hand.
   on months that may contain none of them.
 - **Gas.** The store has no gas price (the EIA key is optional and was not set), and the 2023
   misses point at it. A gas-level regime feature is the first version 2 candidate.
-- **Day one.** GitHub created no scheduled run on the desk's first morning, 3 December 2026; the
-  workflow file was touched to re-register its cron. The record starts when the first sheet lands.
+- **The first days.** GitHub's scheduler never ran the bids job inside its window on 3 or
+  4 December 2026, so operating days 4 and 5 December have no sheet. It did run a slot outside
+  the window, and a results slot seven hours early, so the crons were registered and the busy
+  :30 minutes were being dropped. The bids cron now fires every twenty minutes at odd minutes
+  from 07:00 to 10:00 UTC; the job's own gate makes the extra slots harmless. The record starts
+  when the first sheet lands, and the lost days stay on this list.
 - **One summer.** Note C compares one summer with the line against one without, and Hydro-Québec
   chooses the hours the line runs. Its first winter is the test the note cannot run.
 
@@ -213,7 +217,7 @@ bids/                     one sheet per operating day, committed by the bids job
 live/                     forecasts, results, settled P&L, feeds, runs.csv, the dashboard
 models/                   the live model by month (gzipped LightGBM text and a manifest)
 notes/                    research notes A, B, C; weekly build notes W4 to W9; notes/weekly/ the desk's weeks; figures/
-.github/workflows/        live-bids (03:30 ET), live-results (11:30 ET), tests
+.github/workflows/        live-bids (03:15 to 04:50 ET), live-results (11:30 ET), tests
 ```
 
 Commands by area:
