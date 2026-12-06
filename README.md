@@ -163,9 +163,10 @@ regime table. Nothing on either page is edited by hand.
   the window, and a results slot seven hours early, so the crons were registered and the busy
   :30 minutes were being dropped. The bids cron now fires every twenty minutes at odd minutes
   from 07:00 to 10:00 UTC; the job's own gate makes the extra slots harmless. GitHub's scheduler
-  then kept firing hours late, so the jobs can also be dispatched by an outside scheduler
-  (`.github/workflows/README.md`); such runs count as unattended. The record starts when the
-  first sheet lands, and the lost days stay on this list.
+  then kept firing hours late, so since 6 December an outside scheduler also dispatches both
+  jobs, bids at 03:20 and 04:05 ET and results at 11:20 and 12:40 ET, through the API with a
+  token that can do nothing else (`.github/workflows/README.md`); such runs count as
+  unattended. The record starts when the first sheet lands, and the lost days stay on this list.
 - **One summer.** Note C compares one summer with the line against one without, and Hydro-Québec
   chooses the hours the line runs. Its first winter is the test the note cannot run.
 
