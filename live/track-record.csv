@@ -1,1 +1,3 @@
 day,status,before_close,trigger,model_month,n_bids,mw_offered,n_cleared,mwh,pnl_gross,charges,pnl,pnl_ladder,hit_rate_steps,coverage90,mae50,in_the_money_median,share_of_market_median,settled
+2026-12-07,ok,True,outside-cron,2026-12,1584,12990.5,253,,,,,,,,,2.93,0.1105263157894736,False
+2026-12-08,ok,True,outside-cron,2026-12,1563,9088.8,204,,,,,,,,,1.5099999999999998,0.07699772616534024,False
