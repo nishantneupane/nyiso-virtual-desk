@@ -301,7 +301,8 @@ def make_figures(
 
 # -- the page ----------------------------------------------------------------------------------
 def _money(v) -> str:
-    return "" if v is None or (isinstance(v, float) and np.isnan(v)) else f"${v:,.0f}"
+    """Whole dollars. round() gives an int, so -0.0 and -0.4 print as $0, never $-0."""
+    return "" if v is None or (isinstance(v, float) and np.isnan(v)) else f"${round(float(v)):,}"
 
 
 def _num(v, fmt="{:.2f}") -> str:

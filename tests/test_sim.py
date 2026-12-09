@@ -1,5 +1,7 @@
 """Week 7: the ladder, CVaR sizing, clearing and settlement, the P&L scores."""
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -229,3 +231,11 @@ def test_bid_file_has_the_live_format():
     assert list(sheet.columns) == BID_COLUMNS
     assert len(sheet) == 6
     assert (sheet["mw"] * 10 == (sheet["mw"] * 10).round()).all()
+
+
+def test_metrics_with_no_losing_day_report_a_plain_zero_drawdown():
+    settled = _settled_with_daily_pnl([10.0, 5.0, 20.0])
+    m = B.metrics(B.daily_pnl(settled), settled)
+    assert m["max_drawdown"] == 0.0
+    assert math.copysign(1.0, m["max_drawdown"]) == 1.0  # not -0.0, which formats as "$-0"
+    assert f"${m['max_drawdown']:,.0f}" == "$0"

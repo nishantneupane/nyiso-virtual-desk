@@ -323,3 +323,13 @@ def test_trigger_names_the_outside_scheduler(monkeypatch):
     assert D.trigger() == "outside-cron"
     monkeypatch.setenv("DESK_TRIGGER", "")
     assert D.trigger() == "workflow_dispatch"
+
+
+def test_money_formatters_never_print_a_negative_zero():
+    from nyiso_desk.live.weekly import _pm
+
+    assert DB._money(-0.0) == "$0" and DB._money(-0.4) == "$0" and DB._money(-0.6) == "$-1"
+    assert DB._money(5764.5) == "$5,764" and DB._money(None) == "" and DB._money(float("nan")) == ""
+    assert _pm(-0.0) == "$0" and _pm(-0.4) == "$0" and _pm(-0.6) == "-$1"
+    assert _pm(1234.4) == "$1,234"
+    assert _pm(-0.004, "{:,.2f}") == "$0.00" and _pm(-0.4, "{:,.2f}") == "-$0.40"

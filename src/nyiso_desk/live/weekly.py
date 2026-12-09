@@ -195,11 +195,12 @@ def _n(n, singular: str, plural: str | None = None) -> str:
 
 
 def _pm(v, fmt="{:,.0f}") -> str:
-    """Signed money: -$1,234 or $1,234."""
+    """Signed money: -$1,234 or $1,234. The sign follows the rounded figure, so -0.4 in whole dollars is $0."""
     if v is None or (isinstance(v, float) and np.isnan(v)):
         return ""
     s = fmt.format(abs(v))
-    return f"-${s}" if v < 0 else f"${s}"
+    negative = v < 0 and any(ch in "123456789" for ch in s)
+    return f"-${s}" if negative else f"${s}"
 
 
 def render_weekly(st: dict, cfg: LiveConfig, ref: dict | None) -> str:

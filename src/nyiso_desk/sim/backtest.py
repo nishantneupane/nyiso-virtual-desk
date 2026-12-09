@@ -76,7 +76,8 @@ def drawdown(daily: pd.DataFrame) -> dict:
     recovered = after[after >= cum.loc[peak]]
     rec = daily.loc[int(recovered.index[0]), "day"] if len(recovered) else pd.NaT
     return {
-        "max_drawdown": float(-dd.min()),
+        # a magnitude: -dd.min() would be -0.0, which prints as $-0, when nothing has been lost
+        "max_drawdown": abs(float(dd.min())),
         "drawdown_peak": daily.loc[peak, "day"],
         "drawdown_trough": daily.loc[trough, "day"],
         "drawdown_recovered": rec,
