@@ -9,3 +9,4 @@ bids,2026-12-10,2026-12-09 03:20:26,2026-12-09 03:21:07,41.2,ok,"1580 steps, 5,9
 results,2026-12-10,2026-12-09 11:20:25,2026-12-09 11:20:30,5.3,ok,results 2026-12-10; settled 2026-12-08,outside-cron,,0,
 results,2026-12-10,2026-12-09 12:40:26,2026-12-09 12:40:28,1.5,ok,nothing to do,outside-cron,,0,
 bids,2026-12-11,2026-12-10 03:20:40,2026-12-10 03:21:18,37.6,ok,"1584 steps, 6,332 MW supply and 7,628 MW load summed over hours; model 2026-12; feeds ok 9/9",outside-cron,2026-12,1584,True
+results,2026-12-11,2026-12-10 11:20:25,2026-12-10 11:20:29,4.3,ok,results 2026-12-11; settled 2026-12-09,outside-cron,,0,
