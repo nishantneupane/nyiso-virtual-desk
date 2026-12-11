@@ -1,36 +1,36 @@
 # Live desk
 
-_Rebuilt 2026-12-10 12:40 ET from the files in this folder by `desk live dashboard`. Bids come from the frozen ladder in `desk.yaml` on the month's committed model; the jobs are GitHub Actions workflows and nothing here is edited by hand._
+_Rebuilt 2026-12-11 11:20 ET from the files in this folder by `desk live dashboard`. Bids come from the frozen ladder in `desk.yaml` on the month's committed model; the jobs are GitHub Actions workflows and nothing here is edited by hand._
 
 ## Status
 
 |  |  |
 |---|---|
 | First operating day | 2026-12-07 |
-| Operating days with a sheet | 5 |
-| Settled days | 3 |
-| Consecutive clean days | 5 of 5 (scheduled run, sheet finished before the 05:00 ET close) |
+| Operating days with a sheet | 6 |
+| Settled days | 4 |
+| Consecutive clean days | 6 of 5 (scheduled run, sheet finished before the 05:00 ET close) |
 | Model in use | models/2026-12 |
-| Last run | results for 2026-12-11: ok at 2026-12-10 11:20:29 ET |
+| Last run | bids for 2026-12-12: ok at 2026-12-11 03:20:46 ET |
 | Settlement charge | $0.1333/MWh on cleared MWh (NYISO Rate Schedule 1, virtual transactions) |
 
 ## Track record, settled days
 
 |  | live | backtest, held-out 2024 to November 2026 |
 |---|---|---|
-| Days settled | 3 | held-out 2024 to November 2026 |
-| Net P&L | $-17,614 |  |
-| Net at the ladder's $0.50 charge | $-19,263 |  |
-| Gross P&L | $-17,015 |  |
-| Cleared MWh | 4,495 |  |
-| Cleared MWh per day | 1,498 | 1,485 |
-| Net P&L per cleared MWh | -3.92 | 0.88 |
-| Hit rate, cleared steps | 53% |  |
-| Hit rate, active days | 33% | 56% |
-| Sharpe (annualised, sqrt 365) | after 10 days (3 so far) | 1.50 |
+| Days settled | 4 | held-out 2024 to November 2026 |
+| Net P&L | $-13,893 |  |
+| Net at the ladder's $0.50 charge | $-16,408 |  |
+| Gross P&L | $-12,979 |  |
+| Cleared MWh | 6,857 |  |
+| Cleared MWh per day | 1,714 | 1,485 |
+| Net P&L per cleared MWh | -2.03 | 0.88 |
+| Hit rate, cleared steps | 60% |  |
+| Hit rate, active days | 50% | 56% |
+| Sharpe (annualised, sqrt 365) | after 10 days (4 so far) | 1.50 |
 | Max drawdown | $23,379 | $225,543 |
 | Worst day | $-20,235 (2026-12-09) |  |
-| Tail events' share of P&L | 128% |  |
+| Tail events' share of P&L | 162% |  |
 
 ![L1-cumulative-pnl](figures/L1-cumulative-pnl.png)
 
@@ -40,8 +40,9 @@ _Rebuilt 2026-12-10 12:40 ET from the files in this folder by `desk live dashboa
 
 | day | status | before close | model | steps | MW offered | cleared | MWh | gross | charges | net | net at $0.50 | hit rate | RT inside 90% band |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-12 | ok | yes | 2026-12 | 1584 | 14,428 | 194 |  |  |  |  |  |  |  |
 | 2026-12-11 | ok | yes | 2026-12 | 1584 | 13,959 | 160 |  |  |  |  |  |  |  |
-| 2026-12-10 | ok | yes | 2026-12 | 1580 | 13,115 | 262 |  |  |  |  |  |  |  |
+| 2026-12-10 | ok | yes | 2026-12 | 1580 | 13,115 | 262 | 2,362 | $4,036 | $315 | $3,721 | $2,855 | 79% | 88% |
 | 2026-12-09 | ok | yes | 2026-12 | 1582 | 12,656 | 199 | 1,382 | $-20,051 | $184 | $-20,235 | $-20,742 | 38% | 82% |
 | 2026-12-08 | ok | yes | 2026-12 | 1563 | 9,089 | 204 | 1,206 | $-2,983 | $161 | $-3,144 | $-3,586 | 37% | 87% |
 | 2026-12-07 | ok | yes | 2026-12 | 1584 | 12,990 | 253 | 1,908 | $6,019 | $254 | $5,765 | $5,065 | 77% | 92% |
@@ -50,27 +51,27 @@ _Rebuilt 2026-12-10 12:40 ET from the files in this folder by `desk live dashboa
 
 | zone | side | steps | MWh | net | per MWh |
 |---|---|---|---|---|---|
-| CAPITL | VL | 28 | 244 | $-442 | -1.81 |
+| CAPITL | VL | 55 | 490 | $-35 | -0.07 |
 | CAPITL | VS | 18 | 94 | $-954 | -10.17 |
-| CENTRL | VL | 39 | 318 | $-122 | -0.39 |
+| CENTRL | VL | 66 | 562 | $116 | 0.21 |
 | CENTRL | VS | 24 | 112 | $-1,831 | -16.33 |
-| DUNWOD | VL | 27 | 248 | $-782 | -3.15 |
+| DUNWOD | VL | 55 | 502 | $-291 | -0.58 |
 | DUNWOD | VS | 27 | 125 | $-1,962 | -15.69 |
-| GENESE | VL | 51 | 457 | $2,783 | 6.09 |
+| GENESE | VL | 76 | 684 | $2,994 | 4.38 |
 | GENESE | VS | 24 | 46 | $-1,998 | -43.14 |
-| HUD VL | VL | 29 | 269 | $-584 | -2.17 |
+| HUD VL | VL | 58 | 537 | $-143 | -0.27 |
 | HUD VL | VS | 24 | 128 | $-776 | -6.04 |
-| LONGIL | VL | 15 | 139 | $-425 | -3.05 |
+| LONGIL | VL | 32 | 298 | $-156 | -0.52 |
 | LONGIL | VS | 21 | 99 | $-412 | -4.17 |
-| MHK VL | VL | 40 | 317 | $-914 | -2.88 |
-| MHK VL | VS | 33 | 196 | $-1,448 | -7.37 |
-| MILLWD | VL | 27 | 236 | $-770 | -3.26 |
+| MHK VL | VL | 61 | 505 | $-578 | -1.15 |
+| MHK VL | VS | 34 | 200 | $-1,417 | -7.10 |
+| MILLWD | VL | 57 | 510 | $-236 | -0.46 |
 | MILLWD | VS | 31 | 170 | $-2,127 | -12.50 |
-| N.Y.C. | VL | 27 | 258 | $-828 | -3.21 |
+| N.Y.C. | VL | 55 | 519 | $-396 | -0.76 |
 | N.Y.C. | VS | 24 | 120 | $-918 | -7.68 |
-| NORTH | VL | 33 | 216 | $-375 | -1.74 |
-| NORTH | VS | 24 | 129 | $-1,830 | -14.17 |
-| WEST | VL | 51 | 456 | $2,198 | 4.82 |
+| NORTH | VL | 51 | 362 | $-121 | -0.34 |
+| NORTH | VS | 25 | 132 | $-1,806 | -13.69 |
+| WEST | VL | 61 | 544 | $2,253 | 4.14 |
 | WEST | VS | 39 | 117 | $-3,097 | -26.40 |
 
 ![L3-by-zone-side](figures/L3-by-zone-side.png)
@@ -79,12 +80,12 @@ _Rebuilt 2026-12-10 12:40 ET from the files in this folder by `desk live dashboa
 
 |  |  |
 |---|---|
-| Cleared steps | 1,078 |
-| Within $1 of the DA | 36% |
-| Within $2 of the DA | 61% |
-| Within $5 of the DA | 90% |
-| Median distance in the money | $1.50/MWh |
-| Our cleared MW as a share of the market's scheduled virtual MW on our side, median | 12.4% |
+| Cleared steps | 1,272 |
+| Within $1 of the DA | 38% |
+| Within $2 of the DA | 64% |
+| Within $5 of the DA | 92% |
+| Median distance in the money | $1.40/MWh |
+| Our cleared MW as a share of the market's scheduled virtual MW on our side, median | 12.7% |
 | Same, maximum zone-hour | 710% |
 
 _Week 8 found that steps within $5 of the DA were 62% of the cleared steps and 13% of the P&L, and that a $1 price impact would take three quarters of the P&L. The desk is a price taker on paper; these two lines are what it would have to defend with real MW._
@@ -97,6 +98,8 @@ _Week 8 found that steps within $5 of the DA were 62% of the cleared steps and 1
 
 | job | operating day | started (ET) | seconds | status | trigger | detail |
 |---|---|---|---|---|---|---|
+| bids | 2026-12-12 | 2026-12-11 03:20:26 | 19.8 | ok | outside-cron | 1584 steps, 6,699 MW supply and 7,729 MW load summed over hours; model 2026-12; feeds ok 9/9 |
+| results | 2026-12-11 | 2026-12-10 12:40:26 | 2.3 | ok | outside-cron | nothing to do |
 | results | 2026-12-11 | 2026-12-10 11:20:25 | 4.3 | ok | outside-cron | results 2026-12-11; settled 2026-12-09 |
 | bids | 2026-12-11 | 2026-12-10 03:20:40 | 37.6 | ok | outside-cron | 1584 steps, 6,332 MW supply and 7,628 MW load summed over hours; model 2026-12; feeds ok 9/9 |
 | results | 2026-12-10 | 2026-12-09 12:40:26 | 1.5 | ok | outside-cron | nothing to do |
