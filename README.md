@@ -131,6 +131,15 @@ price would take three quarters of the P&L. Refit on a shuffled target, the mode
 a climatology and loses to the seasonal and day-ahead baselines, so the pipeline does not leak
 the outcome.
 
+**Luck, and the premium ([W12](notes/W12-alpha-and-significance.md)).** On the held-out window
+the ladder's mean daily P&L is positive at a one-sided p of 0.016 by a bootstrap over whole
+months, and 0.05 without January 2026, which made 57% of the money. Against a benchmark that
+sells 1 MW of virtual supply in every zone and hour with no forecast, the ladder keeps 29% of the
+premium exposure a blind seller of its volume would carry and earns $330 thousand a year the
+exposure does not explain, t of 2.5, p of 0.009; the blind seller at the desk's volume made about
+the same money with four times the drawdown. The test was specified after the result was known,
+and the live record, eight days on 15 December, cannot yet say anything either way.
+
 ![Twenty-four ladders on the development window and held out](notes/figures/W8-4-grid.png)
 
 ## 6. Live results
@@ -211,16 +220,16 @@ src/nyiso_desk/
   settle.py               one virtual transaction: clearing, settlement, hourly integration of 5-minute RT
   ingest/                 NYISO via gridstatus, the P-59 and P-30 reports, Open-Meteo, EIA; backfill.py runs them all
   model/                  features.py the point-in-time panel; baselines.py; lgbm.py the walk-forward; evaluate.py
-  sim/                    ladder.py quantiles to bids and CVaR sizing; backtest.py clearing, settlement, scores; risk.py
+  sim/                    ladder.py quantiles to bids and CVaR sizing; backtest.py clearing, settlement, scores; risk.py; alpha.py
   live/                   models.py the month's boosters; feeds.py the 45-day store; desk.py the two jobs; dashboard.py; weekly.py
   research/               dart.py (A), congestion.py (W4), virtuals.py (B), chpe.py (C)
   reproduce.py            `desk reproduce`: the short-window pipeline and its comparison to the full run
   cli.py                  the `desk` command
-tests/                    77 tests: clock, store, settlement, point-in-time traps, models, simulator, risk, live desk, weekly notes, CHPE, reproduce
+tests/                    87 tests: clock, store, settlement, point-in-time traps, models, simulator, risk, live desk, weekly notes, CHPE, reproduce
 bids/                     one sheet per operating day, committed by the bids job before 05:00 ET
 live/                     forecasts, results, settled P&L, feeds, runs.csv, the dashboard
 models/                   the live model by month (gzipped LightGBM text and a manifest)
-notes/                    research notes A, B, C; weekly build notes W4 to W9; notes/weekly/ the desk's weeks; figures/
+notes/                    research notes A, B, C; build notes W4 to W9 and W12; notes/weekly/ the desk's weeks; figures/
 .github/workflows/        live-bids (03:15 to 04:50 ET), live-results (11:30 ET), tests
 ```
 
@@ -230,7 +239,7 @@ Commands by area:
 uv run desk research dart | virtuals | chpe      # notes A, B, C tables and figures into notes/figures
 uv run desk research congestion --days 2026-07-01,2026-01-20 ; uv run desk research day --day 2026-07-01
 uv run desk model build | load | price | evaluate | leakage
-uv run desk sim backtest | bids --day 2026-07-01 | risk
+uv run desk sim backtest | bids --day 2026-07-01 | risk | alpha
 uv run desk live train --month 2026-12 | bids --dry-run --force | results --dry-run --force | status | dashboard | weekly
 uv run desk reproduce [--months 12 --test-months 3]   # section 8; --write-reference rebuilds the full-run table
 make lint typecheck test                               # ruff, mypy, pytest
@@ -272,5 +281,7 @@ week's work began and never edited after.
 - [x] Week 9: the live desk on GitHub Actions (`notes/W9-live-desk.md`, `live/README.md`)
 - [x] Week 10: note C, CHPE's first year (`notes/C-chpe-first-year.md`); weekly desk notes from the live files (`notes/weekly/`)
 - [x] Week 11: this memo, the ten-slide deck (`notes/deck/`), `make reproduce`, mypy clean
-- [ ] Live: five clean consecutive days, then eight or more weeks of record; the first two weekly notes land on 14 and 21 December 2026
+- [x] Week 12: significance and alpha, the ladder against selling the premium blind (`notes/W12-alpha-and-significance.md`)
+- [x] Live: five clean consecutive days (10 December 2026); the first weekly note landed on 14 December (`notes/weekly/`)
+- [ ] Live: eight or more weeks of record, with the dashboard's Sharpe from day ten
 - [ ] Phase 2: the Zone J congestion desk, paired virtuals against the TCC auction (plan, section 7)

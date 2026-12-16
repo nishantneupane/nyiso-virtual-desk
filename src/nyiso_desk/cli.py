@@ -1106,6 +1106,74 @@ def sim_risk(
         rprint(f"wrote {p}")
 
 
+@sim.command("alpha")
+def sim_alpha(
+    price_dir: str = typer.Option(f"{MODEL_DIR}/price"),
+    figures: str = typer.Option("notes/figures", help="W12-*.csv tables and figures"),
+    first: str = typer.Option("2022-01-01"),
+    last: str = typer.Option("2026-11-30"),
+    draws: int = typer.Option(10_000, help="bootstrap resamples"),
+) -> None:
+    """Week 12: is the frozen ladder's P&L luck, and is it more than selling the premium blind?"""
+    from nyiso_desk.sim import alpha as A
+    from nyiso_desk.sim import backtest as B
+    from nyiso_desk.sim.ladder import build_bids, load_ladder
+
+    pred = _predictions(price_dir)
+    pred = pred[(pred["day"] >= pd.Timestamp(first)) & (pred["day"] <= pd.Timestamp(last))]
+    ladder = load_ladder()
+    rprint(f"ladder: {ladder.to_dict()}")
+    daily = B.daily_pnl(B.settle_bids(build_bids(pred, ladder), ladder.charge))
+    store, _ = _store()
+    bench = A.premium_benchmark(store, first, last, ladder.charge)
+    res = A.run(daily, bench, draws=draws)
+    fig_dir = Path(figures)
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    res["significance"].to_csv(fig_dir / "W12-significance.csv", index=False)
+    res["alpha"].to_csv(fig_dir / "W12-alpha.csv", index=False)
+    res["monthly"].to_csv(fig_dir / "W12-monthly.csv", index=False)
+    rprint("significance of the mean daily P&L, one-sided")
+    print(
+        res["significance"][
+            [
+                "window",
+                "days",
+                "total_pnl",
+                "sharpe",
+                "t_stat",
+                "p_normal",
+                "p_bootstrap_days",
+                "p_bootstrap_months",
+                "skew",
+                "kurtosis",
+            ]
+        ]
+        .round(4)
+        .to_string(index=False)
+    )
+    rprint("alpha over selling 1 MW of virtual supply in every zone-hour")
+    print(
+        res["alpha"][
+            [
+                "window",
+                "benchmark_total",
+                "benchmark_sharpe",
+                "correlation",
+                "beta",
+                "beta_blind",
+                "alpha_daily",
+                "alpha_annual",
+                "alpha_t",
+                "p_alpha",
+            ]
+        ]
+        .round(3)
+        .to_string(index=False)
+    )
+    for p in A.make_figures(res, fig_dir):
+        rprint(f"wrote {p}")
+
+
 @app.command()
 def smoke() -> None:
     """Make one tiny call per source. No key needed for NYISO or weather."""
