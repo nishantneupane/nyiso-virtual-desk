@@ -1,6 +1,6 @@
 # Live desk
 
-_Rebuilt 2026-12-19 11:20 ET from the files in this folder by `desk live dashboard`. Bids come from the frozen ladder in `desk.yaml` on the month's committed model; the jobs are GitHub Actions workflows and nothing here is edited by hand._
+_Rebuilt 2026-12-19 12:40 ET from the files in this folder by `desk live dashboard`. Bids come from the frozen ladder in `desk.yaml` on the month's committed model; the jobs are GitHub Actions workflows and nothing here is edited by hand._
 
 ## Status
 
@@ -11,7 +11,7 @@ _Rebuilt 2026-12-19 11:20 ET from the files in this folder by `desk live dashboa
 | Settled days | 12 |
 | Consecutive clean days | 14 of 5 (scheduled run, sheet finished before the 05:00 ET close) |
 | Model in use | models/2026-12 |
-| Last run | bids for 2026-12-20: ok at 2026-12-19 03:21:08 ET |
+| Last run | results for 2026-12-20: ok at 2026-12-19 11:20:33 ET |
 | Settlement charge | $0.1333/MWh on cleared MWh (NYISO Rate Schedule 1, virtual transactions) |
 
 ## Track record, settled days
@@ -106,6 +106,7 @@ _Week 8 found that steps within $5 of the DA were 62% of the cleared steps and 1
 
 | job | operating day | started (ET) | seconds | status | trigger | detail |
 |---|---|---|---|---|---|---|
+| results | 2026-12-20 | 2026-12-19 11:20:29 | 4.3 | ok | outside-cron | results 2026-12-20; settled 2026-12-18 |
 | bids | 2026-12-20 | 2026-12-19 03:20:26 | 41.4 | ok | outside-cron | 1448 steps, 3,806 MW supply and 7,540 MW load summed over hours; model 2026-12; feeds ok 9/9 |
 | results | 2026-12-19 | 2026-12-18 12:40:29 | 2.3 | ok | outside-cron | nothing to do |
 | results | 2026-12-19 | 2026-12-18 11:20:41 | 5.1 | ok | outside-cron | results 2026-12-19; settled 2026-12-17 |
@@ -120,7 +121,6 @@ _Week 8 found that steps within $5 of the DA were 62% of the cleared steps and 1
 | results | 2026-12-16 | 2026-12-15 11:20:42 | 4.4 | ok | outside-cron | results 2026-12-16; settled 2026-12-14 |
 | bids | 2026-12-16 | 2026-12-15 03:20:32 | 66.9 | ok | outside-cron | 1584 steps, 5,904 MW supply and 7,073 MW load summed over hours; model 2026-12; feeds ok 9/9 |
 | results | 2026-12-15 | 2026-12-14 12:40:24 | 1.6 | ok | outside-cron | nothing to do |
-| results | 2026-12-15 | 2026-12-14 11:20:27 | 5.0 | ok | outside-cron | results 2026-12-15; settled 2026-12-13 |
 
 ## Files
 
