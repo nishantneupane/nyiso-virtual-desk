@@ -1,0 +1,10 @@
+feed,table,rows_written,latest_et,seconds,status,error
+DA zonal prices,lmp_da_hourly,6072,2026-12-23 23:00,8.1,ok,
+RT hourly zonal prices,lmp_rt_hourly,5852,2026-12-23 03:00,6.5,ok,
+load forecast vintages,load_forecast,39744,2026-12-22 07:00,5.7,ok,
+BTM solar forecast vintages,renewable_forecast,6624,2026-12-23 23:00,5.3,ok,
+actual zonal load,load_actual_hourly,6384,2026-12-23 03:00,9.9,ok,
+DA limiting constraints,constraints_da_hourly,969,2026-12-23 23:00,5.8,ok,
+fuel mix,fuel_mix_5min,45199,2026-12-23 03:05,0.9,ok,
+scheduled virtuals by zone (P-59),virtual_zonal_hourly,6072,2026-12-23 23:00,0.3,ok,
+"weather forecasts, lead 2",weather_forecast,60000,2026-12-25 18:00,8.7,ok,
