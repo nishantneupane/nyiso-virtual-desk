@@ -52,3 +52,36 @@ def test_weekly_note_from_two_live_days(tmp_path, monkeypatch):
     before = written[0].stat().st_mtime_ns
     W.write_all(paths, today=date(2026, 11, 30), cfg=cfg)
     assert written[0].stat().st_mtime_ns == before
+
+
+def test_weekly_note_counts_the_outside_schedulers_runs_as_scheduled(tmp_path, monkeypatch):
+    # Since 6 December 2026 the sheets come from an outside scheduler (DESK_TRIGGER=outside-cron),
+    # which the dashboard already counts as unattended. The note must agree with it.
+    monkeypatch.setenv("DESK_TRIGGER", "outside-cron")
+    paths, _, _ = _two_days(tmp_path, monkeypatch)
+    written = W.write_all(paths, today=date(2026, 11, 23), cfg=D.LiveConfig())
+    text = written[0].read_text()
+    assert "2 from scheduled runs that finished before the close" in text
+    assert "Consecutive clean days at the end of the week: 2" in text
+    assert "outside-cron" not in text  # an unattended trigger is the normal case, not a flag
+    assert "| Fri 2026-11-20 | ok | 4 |" in text
+
+
+def test_record_line_waits_for_day_ten_before_quoting_a_sharpe():
+    rec = {
+        "days_settled": 8,
+        "pnl": 18_992.0,
+        "mwh": 14_500.0,
+        "pnl_per_mwh": 1.31,
+        "hit_rate_days": 0.75,
+        "worst_pnl": -20_235.0,
+        "max_drawdown": 23_379.0,
+        "sharpe": 3.9,
+    }
+    L: list[str] = []
+    W._runs_and_record(L, {"record": rec}, None)
+    early = "\n".join(L)
+    assert "8 settled days since the desk started" in early and "Sharpe" not in early
+    L = []
+    W._runs_and_record(L, {"record": {**rec, "days_settled": 10}}, None)
+    assert "annualised Sharpe 3.9" in "\n".join(L)

@@ -225,7 +225,7 @@ src/nyiso_desk/
   research/               dart.py (A), congestion.py (W4), virtuals.py (B), chpe.py (C)
   reproduce.py            `desk reproduce`: the short-window pipeline and its comparison to the full run
   cli.py                  the `desk` command
-tests/                    87 tests: clock, store, settlement, point-in-time traps, models, simulator, risk, live desk, weekly notes, CHPE, reproduce
+tests/                    89 tests: clock, store, settlement, point-in-time traps, models, simulator, risk, live desk, weekly notes, CHPE, reproduce
 bids/                     one sheet per operating day, committed by the bids job before 05:00 ET
 live/                     forecasts, results, settled P&L, feeds, runs.csv, the dashboard
 models/                   the live model by month (gzipped LightGBM text and a manifest)

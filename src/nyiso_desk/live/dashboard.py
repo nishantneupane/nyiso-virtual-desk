@@ -143,6 +143,7 @@ def track_record(paths: Paths) -> pd.DataFrame:
 
 # Runs no hand started: GitHub's own cron, or an outside scheduler dispatching the workflow.
 UNATTENDED = ("schedule", "outside-cron")
+SHARPE_FROM_DAY = 10  # the dashboard and the weekly note print an annualised Sharpe from here
 
 
 def clean_streak(track: pd.DataFrame) -> int:
@@ -405,8 +406,8 @@ def render(
             (
                 "Sharpe (annualised, sqrt 365)",
                 _num(stats["sharpe"])
-                if stats["days"] >= 10
-                else f"after 10 days ({stats['days']} so far)",
+                if stats["days"] >= SHARPE_FROM_DAY
+                else f"after {SHARPE_FROM_DAY} days ({stats['days']} so far)",
                 _num(ref["sharpe"]) if ref else "",
             ),
             (

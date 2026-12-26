@@ -125,7 +125,9 @@ def week_stats(t: dict, sunday: date) -> dict:
     )
     st["days_missing"] = 7 - st["days_with_sheet"] - st["days_before_start"]
     if not track.empty:
-        clean = track["status"].eq("ok") & track["before_close"] & track["trigger"].eq("schedule")
+        clean = (
+            track["status"].eq("ok") & track["before_close"] & track["trigger"].isin(DB.UNATTENDED)
+        )
         st["days_clean"] = int(clean.sum())
         st["days_late"] = int(track["status"].eq("late").sum())
         st["days_stand_down"] = int(track["status"].eq("stand_down").sum())
@@ -345,7 +347,7 @@ def render_weekly(st: dict, cfg: LiveConfig, ref: dict | None) -> str:
             rows.append(row)
             continue
         run = r["status"] + ("" if r["before_close"] else ", after close")
-        if r["trigger"] and r["trigger"] != "schedule":
+        if r["trigger"] and r["trigger"] not in DB.UNATTENDED:
             run += f", {r['trigger']}"
         row.update(
             {
@@ -423,7 +425,7 @@ def _runs_and_record(L: list[str], st: dict, ref: dict | None) -> None:
             f"{rec['hit_rate_days']:.0%} of days positive, worst day {_pm(rec['worst_pnl'])}, "
             f"largest drawdown {_pm(-rec['max_drawdown'])}"
         )
-        if "sharpe" in rec:
+        if "sharpe" in rec and rec["days_settled"] >= DB.SHARPE_FROM_DAY:
             line += f", annualised Sharpe {rec['sharpe']:.1f}"
         line += "."
         if ref:
