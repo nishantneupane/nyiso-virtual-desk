@@ -1,6 +1,6 @@
 # Live desk
 
-_Rebuilt 2026-12-31 11:20 ET from the files in this folder by `desk live dashboard`. Bids come from the frozen ladder in `desk.yaml` on the month's committed model; the jobs are GitHub Actions workflows and nothing here is edited by hand._
+_Rebuilt 2026-12-31 12:40 ET from the files in this folder by `desk live dashboard`. Bids come from the frozen ladder in `desk.yaml` on the month's committed model; the jobs are GitHub Actions workflows and nothing here is edited by hand._
 
 ## Status
 
@@ -11,7 +11,7 @@ _Rebuilt 2026-12-31 11:20 ET from the files in this folder by `desk live dashboa
 | Settled days | 24 |
 | Consecutive clean days | 26 of 5 (scheduled run, sheet finished before the 05:00 ET close) |
 | Model in use | models/2026-12 |
-| Last run | bids for 2027-01-01: ok at 2026-12-31 03:20:57 ET |
+| Last run | results for 2027-01-01: ok at 2026-12-31 11:20:28 ET |
 | Settlement charge | $0.1333/MWh on cleared MWh (NYISO Rate Schedule 1, virtual transactions) |
 
 ## Track record, settled days
@@ -118,6 +118,7 @@ _Week 8 found that steps within $5 of the DA were 62% of the cleared steps and 1
 
 | job | operating day | started (ET) | seconds | status | trigger | detail |
 |---|---|---|---|---|---|---|
+| results | 2027-01-01 | 2026-12-31 11:20:23 | 4.6 | ok | outside-cron | results 2027-01-01; settled 2026-12-30 |
 | bids | 2027-01-01 | 2026-12-31 03:20:26 | 30.9 | ok | outside-cron | 1584 steps, 6,408 MW supply and 7,432 MW load summed over hours; model 2026-12 (stale, refit due); feeds ok 9/9 |
 | results | 2026-12-31 | 2026-12-30 12:40:32 | 2.3 | ok | outside-cron | nothing to do |
 | results | 2026-12-31 | 2026-12-30 11:20:28 | 5.4 | ok | outside-cron | results 2026-12-31; settled 2026-12-29 |
@@ -132,7 +133,6 @@ _Week 8 found that steps within $5 of the DA were 62% of the cleared steps and 1
 | results | 2026-12-28 | 2026-12-27 11:20:26 | 5.1 | ok | outside-cron | results 2026-12-28; settled 2026-12-26 |
 | bids | 2026-12-28 | 2026-12-27 03:20:28 | 36.0 | ok | outside-cron | 1584 steps, 4,968 MW supply and 7,355 MW load summed over hours; model 2026-12; feeds ok 9/9 |
 | results | 2026-12-27 | 2026-12-26 12:40:28 | 2.2 | ok | outside-cron | nothing to do |
-| results | 2026-12-27 | 2026-12-26 11:20:26 | 4.0 | ok | outside-cron | results 2026-12-27; settled 2026-12-25 |
 
 ## Files
 
