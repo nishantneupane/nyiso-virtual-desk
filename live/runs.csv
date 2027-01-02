@@ -77,3 +77,4 @@ results,2027-01-01,2026-12-31 12:40:27,2026-12-31 12:40:29,2.2,ok,nothing to do,
 bids,2027-01-02,2027-01-01 03:20:21,2027-01-01 03:20:39,17.5,ok,"1584 steps, 4,605 MW supply and 6,567 MW load summed over hours; model 2026-12 (stale, refit due); feeds ok 9/9",outside-cron,2026-12,1584,True
 results,2027-01-02,2027-01-01 11:20:23,2027-01-01 11:20:27,3.7,ok,results 2027-01-02; settled 2026-12-31,outside-cron,,0,
 results,2027-01-02,2027-01-01 12:40:34,2027-01-01 12:40:37,2.8,ok,nothing to do,outside-cron,,0,
+bids,2027-01-03,2027-01-02 03:20:40,2027-01-02 03:20:59,18.8,ok,"1571 steps, 1,270 MW supply and 7,262 MW load summed over hours; model 2026-12 (stale, refit due); feeds ok 9/9",outside-cron,2026-12,1571,True
